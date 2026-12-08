@@ -8,13 +8,34 @@ from torchvision import transforms
 from .data import CIFAR_MEAN, CIFAR_STD
 
 
-def get_cifar_augmentation(enabled: bool = True) -> transforms.Compose:
-    if not enabled:
-        return transforms.Compose([])
-    return transforms.Compose([
-        transforms.RandomCrop(32, padding=4),
-        transforms.RandomHorizontalFlip(),
-    ])
+def get_cifar_augmentation(
+    policy: Union[bool, str] = "crop_flip",
+) -> transforms.Compose:
+    if isinstance(policy, bool):
+        policy = "crop_flip" if policy else "none"
+
+    policies = {
+        "none": [],
+        "crop": [transforms.RandomCrop(32, padding=4)],
+        "flip": [transforms.RandomHorizontalFlip()],
+        "crop_flip": [
+            transforms.RandomCrop(32, padding=4),
+            transforms.RandomHorizontalFlip(),
+        ],
+        "crop_flip_color": [
+            transforms.RandomCrop(32, padding=4),
+            transforms.RandomHorizontalFlip(),
+            transforms.ColorJitter(
+                brightness=0.15,
+                contrast=0.15,
+                saturation=0.15,
+                hue=0.03,
+            ),
+        ],
+    }
+    if policy not in policies:
+        raise ValueError(f"Unknown CIFAR augmentation policy: {policy}")
+    return transforms.Compose(policies[policy])
 
 
 class CIFAR10Dataset(Dataset):
@@ -22,7 +43,7 @@ class CIFAR10Dataset(Dataset):
         self,
         images: np.ndarray,
         labels: Optional[np.ndarray] = None,
-        augment: bool = False,
+        augment: Union[bool, str] = False,
     ) -> None:
         if images.ndim != 4 or images.shape[1:] != (32, 32, 3):
             raise ValueError("images must have shape (N, 32, 32, 3)")
