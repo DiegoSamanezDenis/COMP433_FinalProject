@@ -30,7 +30,7 @@ def device_name():
     return f"CPU ({platform.processor() or platform.machine()})"
 
 
-def evaluate(make_method, method, hparams=None, seeds=DEFAULT_SEEDS, splits=None, results_csv=None, author="", verbose=True, **data_kwargs):
+def evaluate(make_method, method, hparams=None, seeds=DEFAULT_SEEDS, splits=None, results_csv=None, author="", verbose=True, get_data=get_split, **data_kwargs):
     if splits is None:
         splits = load_splits(seeds, **{k: v for k, v in data_kwargs.items() if k in ("root", "labels")})
     hparams = hparams or {}
@@ -38,7 +38,7 @@ def evaluate(make_method, method, hparams=None, seeds=DEFAULT_SEEDS, splits=None
     rows = []
 
     for s in splits:
-        x_tr, y_tr, x_val, y_val = get_split(s, **data_kwargs)
+        x_tr, y_tr, x_val, y_val = get_data(s, **data_kwargs)
         set_seed(s["seed"])
         model = make_method()
 
