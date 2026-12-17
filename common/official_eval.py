@@ -75,8 +75,9 @@ def evaluate_official(model_factory, hparams, method, results_csv, author="", in
     if pending:
         path.parent.mkdir(parents=True, exist_ok=True)
         if warmup:
-            print("This is a warm up run. Not timed or recorded.")
+            print("Warm up run started (not timed or recorded).")
             warm_up(model_factory, hparams, pending[0], root)
+            print("Warm up done. Starting timed runs.")
         evaluate(lambda: model_factory(**hparams), method, hparams=dict(hparams), splits=pending,
                  results_csv=str(path), author=author, get_data=get_test_split, root=root)
     else:
