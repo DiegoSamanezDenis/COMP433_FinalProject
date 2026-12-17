@@ -18,6 +18,20 @@
 
 \definecolor{primary}{HTML}{1E3A8A}
 \definecolor{muted}{HTML}{475569}
+\definecolor{placeholderyellow}{HTML}{FFF2A8}
+\definecolor{placeholderorange}{HTML}{D97706}
+
+\newcommand{\placeholder}[1]{%
+    \begingroup\setlength{\fboxsep}{1pt}%
+    \colorbox{placeholderyellow}{\strut #1}%
+    \endgroup
+}
+\newcommand{\placeholderblock}[1]{%
+    \par\smallskip\noindent
+    \fcolorbox{placeholderorange}{placeholderyellow}{%
+        \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{#1}%
+    }\par\smallskip
+}
 
 \hypersetup{
     colorlinks=true,
@@ -29,32 +43,45 @@
 \title{\textbf{\color{primary}COMP 433 Final Project: Learning from Limited Image Data}}
 \author{
     Quinton Shannon (40283158) \and
-    [Member 2 Name] ([Student ID 2]) \and
-    [Member 3 Name] ([Student ID 3])
+    \placeholder{[Member 2 Name] ([Student ID 2])} \and
+    \placeholder{[Member 3 Name] ([Student ID 3])}
 }
-\date{[Submission Date]}
+\date{\placeholder{[Submission Date]}}
 
 \begin{document}
 
 \maketitle
 
+\noindent\fcolorbox{placeholderorange}{placeholderyellow}{%
+    \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
+        \textbf{Draft placeholders:} Yellow-highlighted text marks information or instructions that still need to be completed or replaced before final submission.%
+    }%
+}
+\smallskip
+
 \begin{abstract}
-\noindent [Provide a concise 150--200 word overview of the project problem (binary few-sample classification on CIFAR-10 with 50 samples per class), your experimental validation strategy, the high-level methods explored across Challenge 1 (ViT, CNN, RNN) and Challenge 2 (pretrained ViT and CNN), and your primary empirical findings regarding accuracy and computational tradeoffs.]
+    \noindent This project studies binary image classification on CIFAR-10 under extreme data scarcity, with $50$ training images per class. Challenge~1 prohibits external data and pretrained weights, whereas Challenge~2 permits allowed external pretraining while still limiting CIFAR-10 training to the provided $100$ images per task. We use repeated, sampled class-pair evaluations for development and reserve the supplied 50 final instances for final evaluation. The repository implements and examines from-scratch Vision Transformer (ViT), convolutional neural network (CNN), and recurrent neural network (RNN) approaches for Challenge~1, and pretrained ViT and CNN approaches for Challenge~2. Development experiments include staged hyperparameter and architecture comparisons with hyperparameters selected only from the development splits. In our current development work, the selected from-scratch ViT achieved $79.81\% \pm 6.69$ percentage points mean accuracy across ten sampled class pairs on a T4 GPU, with average training and inference costs of $6.54$\,s per split and $0.28$\,ms per image.
+    \placeholderblock{Final, cross-method accuracy and computational tradeoff conclusions cannot yet be completed because results for the remaining methods and final evaluation splits have not been included in this report. Replace this temporary text with finalized results/conclusions when available.}
 \end{abstract}
 
 \section{Introduction}
-\begin{itemize}
-    \item \textbf{Problem Formulation:} Define the binary classification task on CIFAR-10 ($32 \times 32$ RGB images) under extreme data scarcity ($N = 50$ training samples per class).
-    \item \textbf{Constraint Overview:} Contrast Challenge 1 (strictly no external data or pretrained weights) with Challenge 2 (leveraging external pretraining data/models while prohibiting extra CIFAR-10 training images).
-    \item \textbf{Summary of Contributions:} Briefly preview the architectures investigated and key takeaways.
-\end{itemize}
+The project addresses binary few-sample image classification using the CIFAR-10 dataset. Each task contains RGB images of size $32 \times 32$ and two randomly selected CIFAR-10 classes. In an experiment instance, a method receives only $50$ training images for each class ($N=100$ training images in total) and must classify images from the corresponding test partition without access to additional CIFAR-10 training examples. Because performance can vary substantially with both the chosen classes and the particular training examples, conclusions are based on multiple sampled subsets rather than a single favorable split.
+
+The project has two complementary challenges. Challenge~1 imposes a strictly from-scratch setting: models and feature extractors may not use external data or pretrained weights. Challenge~2 allows external data and models not trained on additional CIFAR-10 images, including pretrained backbones. However, fine-tuning or training may use only the $100$ supplied in-task images and may not use models trained on extra CIFAR-10 images. The supplied 50 fixed evaluation instances are shared between the challenges. The final test data is not used to select methods or hyperparameters. Rather, final choices are made using development evaluation, after which each instance is evaluated independently and results are summarized across instances.
+
+To address these constraints, we investigate several high-level approaches. Challenge~1 includes a ViT trained from scratch, a convolutional neural network, and a recurrent neural network. Challenge~2 includes pretrained ViT and CNN backbones adapted to the same limited binary tasks. The work compares architectural inductive biases and adaptation strategies, explores relevant hyperparameters and regularization under the sample budget, and considers validation accuracy together with training and inference cost. The methods and development findings are described in the sections that follow.
+\placeholderblock{A complete cross-method comparison and final conclusions cannot yet be included because the remaining experimental results and 50-instance final evaluations have not been added to the report. Replace this temporary placeholder when those results are available.}
 
 \section{Literature Review and Originality}
-\noindent \textit{(Note: Per project guidelines, this section must span at least 1 full page, document where your ideas and methods were sourced—course material, papers, blogs, forums—and highlight at least one method or technique explored beyond standard course coverage for full originality credit.)}
+\placeholderblock{(Note: Per project guidelines, this section must span at least 1 full page, document where your ideas and methods were sourced—course material, papers, blogs, forums—and highlight at least one method or technique explored beyond standard course coverage for full originality credit.)}
 
 \subsection{Few-Sample Learning Without External Data (Challenge 1)}
+\subsubsection{Vision Transformers from Scratch}
+Dosovitskiy et al.\ represent an image as a sequence of flattened, non-overlapping patches processed by a Transformer encoder, with positional embeddings and a classification token \cite{dosovitskiy2020}. Relative to convolutional networks, ViTs have weaker built-in image locality and translation structure, which makes training-data quantity and training procedure especially important \cite{dosovitskiy2020}. This motivates the project's small, low-resolution adaptation: $32 \times 32$ CIFAR-10 images are divided into $4 \times 4$ patches and passed to a compact ViT implemented without pretrained weights.
+
+Steiner et al.\ report that ViTs generally rely more on augmentation and regularization than convolutional networks when data are limited, and study the interaction between dataset size, augmentation, regularization, model size, and compute \cite{steiner2021}. This directly supports examining crop-based augmentation, dropout, weight decay, batch size, training length, and architecture in the from-scratch Challenge 1 experiments rather than changing each factor independently. These sources establish why augmentation and capacity/regularization choices are relevant, but do not imply a particular few-shot CIFAR-10 result for this implementation.
+
 \begin{itemize}
-    \item \textbf{Vision Transformers from Scratch:} Discuss inductive biases of ViTs (Dosovitskiy et al., 2020) and why patch-based self-attention struggles on small datasets ($32 \times 32$, 100 total samples) without heavy regularization or architectural adaptations.
     \item \textbf{Convolutional Neural Networks:} Discuss spatial inductive biases (translation equivariance, locality) and lightweight architectures suited for low-data regimes.
     \item \textbf{Recurrent Neural Networks for Image Classification:} Cite literature/sources motivating sequential image modeling (e.g., treating image rows, columns, or patch sequences as temporal steps via LSTM/GRU) and why this represents an unconventional/original direction for CIFAR-10.
 \end{itemize}
@@ -80,7 +107,7 @@
 \end{itemize}
 
 \section{Challenge 1: Learning from Limited Data (No External Data)}
-\noindent \textit{(Team of 3 requirement: Evaluate at least 3 high-level methods in detail.)}
+\placeholderblock{(Team of 3 requirement: Evaluate at least 3 high-level methods in detail.)}
 
 
 \subsection{Method 1: Vision Transformer (ViT) from Scratch}
@@ -113,110 +140,110 @@ As shown in Figure~\ref{fig:vit-per-pair}, the identity of the class pair had a 
 \paragraph{Limitations.} The screening seeds are a subset of the $10$ confirmation seeds, and the same development splits were used both to select and to evaluate configurations, so the reported accuracy may be optimistically biased. For example, on seeds $3$--$9$ alone, which played no role in screening, the no-augmentation model averaged $79.86\%$ compared with $78.78\%$ for random cropping. We therefore do not claim a reliable benefit from cropping on the basis of these experiments.
 
 \begin{figure}[H]
-\centering
-\begin{tikzpicture}
-\begin{axis}[
-    width=0.72\linewidth, height=13.8cm, scale only axis=false,
-    xmin=72, xmax=86, xtick={72,74,...,86},
-    xlabel={Development accuracy (\%), mean $\pm$ std over seeds 0--2},
-    ymin=-0.8, ymax=24.8, y dir=reverse,
-    ytick={0,2,3,4,5,7,8,9,10,12,13,14,15,16,17,18,19,21,22,23,24},
-    yticklabels={
-      {\textbf{Anchor}},
-      {No augmentation},{Flip},{Crop + flip},{Crop + flip + color},
-      {Dropout 0.0},{Dropout 0.2},{Label smoothing 0.05},{Label smoothing 0.1},
-      {lr 1e-4, wd 1e-3},{lr 1e-4, wd 1e-2},{lr 1e-4, wd 1e-1},{lr 3e-4, wd 1e-3},{lr 3e-4, wd 1e-1},{lr 1e-3, wd 1e-3},{lr 1e-3, wd 1e-2},{lr 1e-3, wd 1e-1},
-      {Batch size 16},{Batch size 64},{75 epochs},{150 epochs}},
-    tick label style={font=\scriptsize}, label style={font=\small},
-    xmajorgrids, grid style={gray!20}, axis lines*=left,
-    clip=false,
-]
-\draw[dashed, gray] (axis cs:82.24,-0.8) -- (axis cs:82.24,24.8);
-\addplot[only marks, mark=*, mark size=1.8pt, black,
-  error bars/.cd, x dir=both, x explicit] coordinates {(82.24,0) +- (1.64,0)};
-% augmentation
-\addplot[only marks, mark=*, mark size=1.8pt, blue!70!black,
-  error bars/.cd, x dir=both, x explicit] coordinates {
-  (79.14,2) +- (2.60,0) (80.86,3) +- (1.55,0) (79.24,4) +- (3.90,0) (78.48,5) +- (3.28,0)};
-% regularization
-\addplot[only marks, mark=square*, mark size=1.7pt, orange!90!black,
-  error bars/.cd, x dir=both, x explicit] coordinates {
-  (81.00,7) +- (2.36,0) (80.86,8) +- (2.47,0) (80.33,9) +- (3.65,0) (80.14,10) +- (1.92,0)};
-% optimizer
-\addplot[only marks, mark=triangle*, mark size=2.3pt, teal,
-  error bars/.cd, x dir=both, x explicit] coordinates {
-  (78.43,12) +- (5.11,0) (78.43,13) +- (5.11,0) (78.33,14) +- (5.03,0) (82.14,15) +- (2.03,0)
-  (81.90,16) +- (1.94,0) (80.86,17) +- (3.27,0) (80.14,18) +- (2.71,0) (79.48,19) +- (3.74,0)};
-% batch / epochs
-\addplot[only marks, mark=diamond*, mark size=2.4pt, violet,
-  error bars/.cd, x dir=both, x explicit] coordinates {
-  (79.48,21) +- (2.73,0) (79.38,22) +- (2.94,0) (78.00,23) +- (2.10,0) (79.00,24) +- (4.22,0)};
-\end{axis}
-\end{tikzpicture}
+    \centering
+    \begin{tikzpicture}
+        \begin{axis}[
+                width=0.72\linewidth, height=13.8cm, scale only axis=false,
+                xmin=72, xmax=86, xtick={72,74,...,86},
+                xlabel={Development accuracy (\%), mean $\pm$ std over seeds 0--2},
+                ymin=-0.8, ymax=24.8, y dir=reverse,
+                ytick={0,2,3,4,5,7,8,9,10,12,13,14,15,16,17,18,19,21,22,23,24},
+                yticklabels={
+                        {\textbf{Anchor}},
+                        {No augmentation},{Flip},{Crop + flip},{Crop + flip + color},
+                        {Dropout 0.0},{Dropout 0.2},{Label smoothing 0.05},{Label smoothing 0.1},
+                        {lr 1e-4, wd 1e-3},{lr 1e-4, wd 1e-2},{lr 1e-4, wd 1e-1},{lr 3e-4, wd 1e-3},{lr 3e-4, wd 1e-1},{lr 1e-3, wd 1e-3},{lr 1e-3, wd 1e-2},{lr 1e-3, wd 1e-1},
+                        {Batch size 16},{Batch size 64},{75 epochs},{150 epochs}},
+                tick label style={font=\scriptsize}, label style={font=\small},
+                xmajorgrids, grid style={gray!20}, axis lines*=left,
+                clip=false,
+            ]
+            \draw[dashed, gray] (axis cs:82.24,-0.8) -- (axis cs:82.24,24.8);
+            \addplot[only marks, mark=*, mark size=1.8pt, black,
+                error bars/.cd, x dir=both, x explicit] coordinates {(82.24,0) +- (1.64,0)};
+            % augmentation
+            \addplot[only marks, mark=*, mark size=1.8pt, blue!70!black,
+                error bars/.cd, x dir=both, x explicit] coordinates {
+                    (79.14,2) +- (2.60,0) (80.86,3) +- (1.55,0) (79.24,4) +- (3.90,0) (78.48,5) +- (3.28,0)};
+            % regularization
+            \addplot[only marks, mark=square*, mark size=1.7pt, orange!90!black,
+                error bars/.cd, x dir=both, x explicit] coordinates {
+                    (81.00,7) +- (2.36,0) (80.86,8) +- (2.47,0) (80.33,9) +- (3.65,0) (80.14,10) +- (1.92,0)};
+            % optimizer
+            \addplot[only marks, mark=triangle*, mark size=2.3pt, teal,
+                error bars/.cd, x dir=both, x explicit] coordinates {
+                    (78.43,12) +- (5.11,0) (78.43,13) +- (5.11,0) (78.33,14) +- (5.03,0) (82.14,15) +- (2.03,0)
+                    (81.90,16) +- (1.94,0) (80.86,17) +- (3.27,0) (80.14,18) +- (2.71,0) (79.48,19) +- (3.74,0)};
+            % batch / epochs
+            \addplot[only marks, mark=diamond*, mark size=2.4pt, violet,
+                error bars/.cd, x dir=both, x explicit] coordinates {
+                    (79.48,21) +- (2.73,0) (79.38,22) +- (2.94,0) (78.00,23) +- (2.10,0) (79.00,24) +- (4.22,0)};
+        \end{axis}
+    \end{tikzpicture}
 
-\vspace{0.8em}
-\begin{tikzpicture}
-\begin{axis}[
-    width=0.72\linewidth, height=4.2cm,
-    xmin=72, xmax=86, xtick={72,74,...,86},
-    xlabel={Development accuracy (\%), mean $\pm$ std over seeds 0--2},
-    ymin=-0.6, ymax=3.6, y dir=reverse,
-    ytick={0,1,2,3},
-    yticklabels={{\textbf{Anchor}},{Dim 96, depth 2},{Dim 192},{Patch size 8}},
-    tick label style={font=\scriptsize}, label style={font=\small},
-    xmajorgrids, grid style={gray!20}, axis lines*=left,
-]
-\draw[dashed, gray] (axis cs:82.24,-0.6) -- (axis cs:82.24,3.6);
-\addplot[only marks, mark=*, mark size=1.8pt, black,
-  error bars/.cd, x dir=both, x explicit] coordinates {(82.24,0) +- (1.64,0)};
-\addplot[only marks, mark=pentagon*, mark size=2.1pt, red!75!black,
-  error bars/.cd, x dir=both, x explicit] coordinates {
-  (77.38,1) +- (4.05,0) (79.14,2) +- (2.48,0) (76.43,3) +- (4.08,0)};
-\end{axis}
-\end{tikzpicture}
-\caption{Screening results for the from-scratch ViT on seeds 0--2. Top, from upper to lower group: augmentation, regularization, learning rate and weight decay, and batch size and epochs. Bottom: architecture. The anchor (dashed line) uses random crop, dropout 0.1, no label smoothing, lr $3\times10^{-4}$, weight decay $10^{-2}$, batch size 32, 100 epochs, dimension 128, depth 3, and patch size 4. Each alternative changes only the listed setting(s).}
-\label{fig:vit-screening}
+    \vspace{0.8em}
+    \begin{tikzpicture}
+        \begin{axis}[
+                width=0.72\linewidth, height=4.2cm,
+                xmin=72, xmax=86, xtick={72,74,...,86},
+                xlabel={Development accuracy (\%), mean $\pm$ std over seeds 0--2},
+                ymin=-0.6, ymax=3.6, y dir=reverse,
+                ytick={0,1,2,3},
+                yticklabels={{\textbf{Anchor}},{Dim 96, depth 2},{Dim 192},{Patch size 8}},
+                tick label style={font=\scriptsize}, label style={font=\small},
+                xmajorgrids, grid style={gray!20}, axis lines*=left,
+            ]
+            \draw[dashed, gray] (axis cs:82.24,-0.6) -- (axis cs:82.24,3.6);
+            \addplot[only marks, mark=*, mark size=1.8pt, black,
+                error bars/.cd, x dir=both, x explicit] coordinates {(82.24,0) +- (1.64,0)};
+            \addplot[only marks, mark=pentagon*, mark size=2.1pt, red!75!black,
+                error bars/.cd, x dir=both, x explicit] coordinates {
+                    (77.38,1) +- (4.05,0) (79.14,2) +- (2.48,0) (76.43,3) +- (4.08,0)};
+        \end{axis}
+    \end{tikzpicture}
+    \caption{Screening results for the from-scratch ViT on seeds 0--2. Top, from upper to lower group: augmentation, regularization, learning rate and weight decay, and batch size and epochs. Bottom: architecture. The anchor (dashed line) uses random crop, dropout 0.1, no label smoothing, lr $3\times10^{-4}$, weight decay $10^{-2}$, batch size 32, 100 epochs, dimension 128, depth 3, and patch size 4. Each alternative changes only the listed setting(s).}
+    \label{fig:vit-screening}
 \end{figure}
 
 \begin{table}[H]
-\centering
-\caption{Configurations evaluated on all 10 development splits. $\Delta$ is the difference in mean accuracy from the selected model, W/L/T counts the splits on which the alternative won, lost, or tied against it, and $p$ is from a two-sided paired $t$-test.}
-\label{tab:vit-confirmation}
-\small
-\begin{tabular}{lcccc}
-\toprule
-Configuration & Accuracy (\%) & $\Delta$ (points) & W/L/T & $p$ \\
-\midrule
-\textbf{Selected} (crop, dropout 0.1, wd $10^{-2}$) & $\mathbf{79.81 \pm 6.69}$ & --- & --- & --- \\
-No augmentation & $79.64 \pm 6.82$ & $-0.17$ & 4/6/0 & 0.86 \\
-Dropout 0.0 & $79.33 \pm 6.62$ & $-0.49$ & 4/6/0 & 0.52 \\
-Weight decay $10^{-3}$ & $79.97 \pm 6.55$ & $+0.16$ & 5/4/1 & 0.45 \\
-\bottomrule
-\end{tabular}
+    \centering
+    \caption{Configurations evaluated on all 10 development splits. $\Delta$ is the difference in mean accuracy from the selected model, W/L/T counts the splits on which the alternative won, lost, or tied against it, and $p$ is from a two-sided paired $t$-test.}
+    \label{tab:vit-confirmation}
+    \small
+    \begin{tabular}{lcccc}
+        \toprule
+        Configuration                                       & Accuracy (\%)             & $\Delta$ (points) & W/L/T & $p$  \\
+        \midrule
+        \textbf{Selected} (crop, dropout 0.1, wd $10^{-2}$) & $\mathbf{79.81 \pm 6.69}$ & ---               & ---   & ---  \\
+        No augmentation                                     & $79.64 \pm 6.82$          & $-0.17$           & 4/6/0 & 0.86 \\
+        Dropout 0.0                                         & $79.33 \pm 6.62$          & $-0.49$           & 4/6/0 & 0.52 \\
+        Weight decay $10^{-3}$                              & $79.97 \pm 6.55$          & $+0.16$           & 5/4/1 & 0.45 \\
+        \bottomrule
+    \end{tabular}
 \end{table}
 
 \begin{figure}[H]
-\centering
-\begin{tikzpicture}
-\begin{axis}[
-    xbar, width=0.78\linewidth, height=7.8cm, bar width=8pt,
-    xmin=0, xmax=100, xtick={0,20,...,100},
-    xlabel={Development accuracy (\%)},
-    ymin=-0.7, ymax=9.7,
-    ytick={0,...,9},
-    yticklabels={dog--deer, ship--automobile, bird--ship, cat--ship, ship--deer, deer--automobile, truck--dog, bird--truck, ship--dog, ship--frog},
-    tick label style={font=\scriptsize}, label style={font=\small},
-    nodes near coords, point meta=x,
-    every node near coord/.append style={font=\scriptsize, /pgf/number format/.cd, fixed, fixed zerofill, precision=1},
-    axis lines*=left, enlarge y limits=false,
-]
-\addplot[fill=blue!55!black, draw=none] coordinates {
-  (65.00,0) (70.43,1) (80.57,2) (81.14,3) (82.00,4) (82.29,5) (82.43,6) (83.86,7) (84.71,8) (85.71,9)};
-\draw[dashed, red!75!black, thick] (axis cs:79.81,-0.7) -- (axis cs:79.81,9.7);
-\end{axis}
-\end{tikzpicture}
-\caption{Accuracy of the selected ViT configuration on each of the 10 sampled class pairs. The dashed line marks the mean across splits (79.81\%).}
-\label{fig:vit-per-pair}
+    \centering
+    \begin{tikzpicture}
+        \begin{axis}[
+                xbar, width=0.78\linewidth, height=7.8cm, bar width=8pt,
+                xmin=0, xmax=100, xtick={0,20,...,100},
+                xlabel={Development accuracy (\%)},
+                ymin=-0.7, ymax=9.7,
+                ytick={0,...,9},
+                yticklabels={dog--deer, ship--automobile, bird--ship, cat--ship, ship--deer, deer--automobile, truck--dog, bird--truck, ship--dog, ship--frog},
+                tick label style={font=\scriptsize}, label style={font=\small},
+                nodes near coords, point meta=x,
+                every node near coord/.append style={font=\scriptsize, /pgf/number format/.cd, fixed, fixed zerofill, precision=1},
+                axis lines*=left, enlarge y limits=false,
+            ]
+            \addplot[fill=blue!55!black, draw=none] coordinates {
+                    (65.00,0) (70.43,1) (80.57,2) (81.14,3) (82.00,4) (82.29,5) (82.43,6) (83.86,7) (84.71,8) (85.71,9)};
+            \draw[dashed, red!75!black, thick] (axis cs:79.81,-0.7) -- (axis cs:79.81,9.7);
+        \end{axis}
+    \end{tikzpicture}
+    \caption{Accuracy of the selected ViT configuration on each of the 10 sampled class pairs. The dashed line marks the mean across splits (79.81\%).}
+    \label{fig:vit-per-pair}
 \end{figure}
 
 \subsection{Method 2: Convolutional Neural Network (CNN)}
@@ -235,32 +262,32 @@ Weight decay $10^{-3}$ & $79.97 \pm 6.55$ & $+0.16$ & 5/4/1 & 0.45 \\
 
 \subsection{Challenge 1 Comparative Summary and Tradeoffs}
 \begin{table}[H]
-\centering
-\caption{Challenge 1 Validation and Test Performance and Computational Cost Across Sampled Subsets}
-\label{tab:c1_results}
-\small
-\resizebox{\linewidth}{!}{%
-\begin{tabular}{@{}lccccc@{}}
-\toprule
-\textbf{Method} & \textbf{Key Configuration} & \textbf{Val Accuracy (\%)} & \textbf{Test Accuracy (\%)} & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
-ViT (Scratch) & Patch 4, Depth 3, Dim 128 & $79.81 \pm 6.69$ & $73.07 \pm 9.50$ & $6.64$ & $0.29$ \\
-CNN (Scratch) & [e.g., 3-Block ConvNet] & [Mean $\pm$ Std] & [Mean $\pm$ Std] & [Time] & [Latency] \\
-RNN (Scratch) & [e.g., 2-Layer Bi-GRU] & [Mean $\pm$ Std] & [Mean $\pm$ Std] & [Time] & [Latency] \\ \bottomrule
-\end{tabular}%
-}
+    \centering
+    \caption{Challenge 1 Validation and Test Performance and Computational Cost Across Sampled Subsets}
+    \label{tab:c1_results}
+    \small
+    \resizebox{\linewidth}{!}{%
+        \begin{tabular}{@{}lccccc@{}}
+            \toprule
+            \textbf{Method} & \textbf{Key Configuration}            & \textbf{Val Accuracy (\%)}     & \textbf{Test Accuracy (\%)}    & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
+            ViT (Scratch)   & Patch 4, Depth 3, Dim 128             & $79.81 \pm 6.69$               & $73.07 \pm 9.50$               & $6.64$                  & $0.29$                      \\
+            CNN (Scratch)   & \placeholder{[e.g., 3-Block ConvNet]} & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
+            RNN (Scratch)   & \placeholder{[e.g., 2-Layer Bi-GRU]}  & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\ \bottomrule
+        \end{tabular}%
+    }
 \end{table}
 
 \noindent Validation results are reported over 10 development splits (700 evaluation images each), and test results over the 50 final evaluation splits (2,000 test images each), as mean $\pm$ sample standard deviation. Train time and inference latency are per-split averages from the final evaluation runs on an NVIDIA Tesla T4.
 
 The from-scratch ViT achieved a final test accuracy of $73.07 \pm 9.50\%$ while requiring $6.64$\,s to train per split and $0.29$\,ms per image for inference. Test accuracy was $6.74$ points lower than validation accuracy, with greater variation across splits (from $53.25\%$ on dog--cat to $90.55\%$ on ship--frog). This gap appears to be driven largely by the class pairs sampled: on the 10 test splits whose class pair also appeared in the development set, the model averaged $80.94\%$, close to its validation accuracy, whereas on the remaining 40 splits it averaged $71.10\%$. The 10 development splits therefore did not fully represent the difficulty of the broader set of binary tasks. Some optimistic bias from selecting hyperparameters on the development splits may also contribute.
 
-In terms of the accuracy--cost tradeoff, the ViT is inexpensive at both training and inference time, and our screening experiments found no accuracy benefit from a wider model or longer training. Its main weaknesses are its sensitivity to the class pair and its limited ability to separate difficult pairs from only 50 examples per class. 
+In terms of the accuracy--cost tradeoff, the ViT is inexpensive at both training and inference time, and our screening experiments found no accuracy benefit from a wider model or longer training. Its main weaknesses are its sensitivity to the class pair and its limited ability to separate difficult pairs from only 50 examples per class.
 
-[Add comparison with the CNN and RNN and justify the final model selection once their results are available.]
-\noindent [Discuss accuracy vs. training/inference time tradeoffs across the three methods, and justify which model(s) were selected for final evaluation.]
+\placeholderblock{[Add comparison with the CNN and RNN and justify the final model selection once their results are available.]}
+\placeholderblock{[Discuss accuracy vs. training/inference time tradeoffs across the three methods, and justify which model(s) were selected for final evaluation.]}
 
 \section{Challenge 2: Learning with External Data and Pretrained Models}
-\noindent \textit{(Team of 3 requirement: Evaluate at least 2 high-level methods in detail.)}
+\placeholderblock{(Team of 3 requirement: Evaluate at least 2 high-level methods in detail.)}
 
 \subsection{Method 1: Pretrained Vision Transformer (ViT)}
 \begin{itemize}
@@ -278,33 +305,33 @@ In terms of the accuracy--cost tradeoff, the ViT is inexpensive at both training
 
 \subsection{Challenge 2 Comparative Summary and Tradeoffs}
 \begin{table}[h!]
-\centering
-\caption{Challenge 2 Validation Performance and Computational Cost Across Sampled Subsets}
-\label{tab:c2_results}
-\begin{tabular}{@{}lcccc@{}}
-\toprule
-\textbf{Method} & \textbf{Fine-Tuning Regime} & \textbf{Val Accuracy (\%)} & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
-Pretrained ViT & [e.g., Frozen + Linear Head] & [Mean $\pm$ Std] & [Time] & [Latency] \\
-Pretrained ViT & [e.g., Last Block Unfrozen] & [Mean $\pm$ Std] & [Time] & [Latency] \\
-Pretrained CNN & [e.g., Frozen / Partial Unfreeze] & [Mean $\pm$ Std] & [Time] & [Latency] \\ \bottomrule
-\end{tabular}
+    \centering
+    \caption{Challenge 2 Validation Performance and Computational Cost Across Sampled Subsets}
+    \label{tab:c2_results}
+    \begin{tabular}{@{}lcccc@{}}
+        \toprule
+        \textbf{Method} & \textbf{Fine-Tuning Regime}                     & \textbf{Val Accuracy (\%)}     & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
+        Pretrained ViT  & \placeholder{[e.g., Frozen + Linear Head]}      & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
+        Pretrained ViT  & \placeholder{[e.g., Last Block Unfrozen]}       & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
+        Pretrained CNN  & \placeholder{[e.g., Frozen / Partial Unfreeze]} & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\ \bottomrule
+    \end{tabular}
 \end{table}
-\noindent [Analyze the computational cost of $224 \times 224$ forward passes, feature caching speedups, and the accuracy-vs-latency tradeoffs between your fast and high-accuracy models.]
+\placeholderblock{[Analyze the computational cost of $224 \times 224$ forward passes, feature caching speedups, and the accuracy-vs-latency tradeoffs between your fast and high-accuracy models.]}
 
 \section{Final Evaluation Results and Discussion}
 \subsection{Performance on Final Test Splits}
 \begin{table}[h!]
-\centering
-\caption{Final Evaluation Results on Instructor-Provided Test Splits}
-\label{tab:final_results}
-\begin{tabular}{@{}llccc@{}}
-\toprule
-\textbf{Challenge} & \textbf{Selected Model} & \textbf{Test Accuracy (\%)} & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
-Challenge 1 & [Best C1 Model] & [Score] & [Time] & [Latency] \\
-Challenge 1 (Alt) & [Fast C1 Alternative, if applicable] & [Score] & [Time] & [Latency] \\
-Challenge 2 & [Best C2 Model] & [Score] & [Time] & [Latency] \\
-Challenge 2 (Alt) & [Fast C2 Alternative, if applicable] & [Score] & [Time] & [Latency] \\ \bottomrule
-\end{tabular}
+    \centering
+    \caption{Final Evaluation Results on Instructor-Provided Test Splits}
+    \label{tab:final_results}
+    \begin{tabular}{@{}llccc@{}}
+        \toprule
+        \textbf{Challenge} & \textbf{Selected Model}                            & \textbf{Test Accuracy (\%)} & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
+        Challenge 1        & \placeholder{[Best C1 Model]}                      & \placeholder{[Score]}       & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
+        Challenge 1 (Alt)  & \placeholder{[Fast C1 Alternative, if applicable]} & \placeholder{[Score]}       & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
+        Challenge 2        & \placeholder{[Best C2 Model]}                      & \placeholder{[Score]}       & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
+        Challenge 2 (Alt)  & \placeholder{[Fast C2 Alternative, if applicable]} & \placeholder{[Score]}       & \placeholder{[Time]}    & \placeholder{[Latency]}     \\ \bottomrule
+    \end{tabular}
 \end{table}
 
 \subsection{Synthesis of Findings and Limitations}
@@ -314,22 +341,24 @@ Challenge 2 (Alt) & [Fast C2 Alternative, if applicable] & [Score] & [Time] & [L
 \end{itemize}
 
 \section{Conclusion}
-\noindent [Summarize the main conclusions from both challenges, reiterating your best-performing architectures, key validation insights, and potential directions for future improvement under few-sample constraints.]
+\placeholderblock{[Summarize the main conclusions from both challenges, reiterating your best-performing architectures, key validation insights, and potential directions for future improvement under few-sample constraints.]}
 
 \section{Team Member Contributions}
-\noindent \textit{(Required for teams of 2--4 students.)}
 \begin{itemize}
-    \item \textbf{[Member 1 Name]:} [Detail specific responsibilities, e.g., Challenge 1 CNN and RNN implementation, validation pipeline setup, and writing Sections 3 and 4.]
-    \item \textbf{[Member 2 Name]:} [Detail specific responsibilities, e.g., Challenge 1 ViT tuning, Challenge 2 pretrained ViT fine-tuning experiments, and runtime benchmarking.]
-    \item \textbf{[Member 3 Name]:} [Detail specific responsibilities, e.g., Challenge 2 pretrained CNN experiments, literature review compilation, final test split evaluation, and video presentation.]
+    \item \textbf{Quinton Shannon:} Developed and ran the staged from-scratch ViT experiments for Challenge 1, contributed to the shared augmentation pipeline and experiment-running code, and selected the final ViT configuration from the development results. Contributed to the report abstract and introduction, the Challenge 1 ViT literature review (Section 2.1.1), and the from-scratch ViT method and results section (Section 4.1).
+    \item \placeholderblock{\textbf{[Member 2 Name]:} [Detail specific responsibilities.]}
+    \item \placeholderblock{\textbf{[Member 3 Name]:} [Detail specific responsibilities, e.g., Challenge 2 pretrained CNN experiments, literature review compilation, final test split evaluation, and video presentation.]}
 \end{itemize}
 
 \begin{thebibliography}{9}
-\bibitem{dosovitskiy2020}
-A. Dosovitskiy et al., ``An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale,'' \emph{arXiv preprint arXiv:2010.11929}, 2020.
+    \bibitem{dosovitskiy2020}
+    A. Dosovitskiy et al., ``An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale,'' \emph{arXiv preprint arXiv:2010.11929}, 2020. Available at \url{https://arxiv.org/abs/2010.11929}.
 
-\bibitem{placeholder2}
-[Author(s)], ``[Title of Paper, Course Lecture, or Resource],'' \emph{[Venue / Source]}, [Year].
+    \bibitem{steiner2021}
+    A. Steiner, A. Kolesnikov, X. Zhai, R. Wightman, J. Uszkoreit, and L. Beyer, ``How to Train Your ViT? Data, Augmentation, and Regularization in Vision Transformers,'' \emph{Transactions on Machine Learning Research}, 2022. Available at \url{https://arxiv.org/abs/2106.10270}.
+
+    \bibitem{placeholder2}
+    \placeholder{[Author(s)]}, ``\placeholder{[Title of Paper, Course Lecture, or Resource]},'' \emph{\placeholder{[Venue / Source]}}, \placeholder{[Year]}.
 \end{thebibliography}
 
 \end{document}
