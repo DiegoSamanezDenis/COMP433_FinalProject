@@ -1,3 +1,4 @@
+% !TEX program = lualatex
 \documentclass[11pt, a4paper]{article}
 
 \usepackage[a4paper, margin=2.5cm]{geometry}
@@ -11,6 +12,7 @@
 \usepackage{hyperref}
 
 \usepackage{float}
+\usepackage{graphicx}
 
 \usepackage{booktabs}
 \usepackage{pgfplots}
@@ -81,17 +83,23 @@ Dosovitskiy et al.\ represent an image as a sequence of flattened, non-overlappi
 
 Steiner et al.\ report that ViTs generally rely more on augmentation and regularization than convolutional networks when data are limited, and study the interaction between dataset size, augmentation, regularization, model size, and compute \cite{steiner2021}. This directly supports examining crop-based augmentation, dropout, weight decay, batch size, training length, and architecture in the from-scratch Challenge 1 experiments rather than changing each factor independently. These sources establish why augmentation and capacity/regularization choices are relevant, but do not imply a particular few-shot CIFAR-10 result for this implementation.
 
+\subsubsection{Convolutional Neural Networks}
+Our CNN follows the convolutional design covered in the course lectures. Small shared filters encode locality and translation equivariance, which ViTs must instead learn from data \cite{dosovitskiy2020}, so a CNN should need fewer examples to learn spatial structure. We kept the network small and replaced the fully connected classifier with global average pooling \cite{lin2014nin}, which removes most classifier parameters that could overfit. The training procedure drew on two further sources. Cosine learning-rate decay \cite{loshchilov2017sgdr} anneals the step size smoothly to zero and fixed the late-training instability we observed. CutMix \cite{yun2019cutmix} extends Mixup by pasting a rectangular patch from another image instead of blending whole images, so local image structure stays realistic while labels are mixed by area. CutMix was part of the only augmentation policy that clearly improved accuracy and is our main technique beyond the course.
+
 \begin{itemize}
-    \item \textbf{Convolutional Neural Networks:} Discuss spatial inductive biases (translation equivariance, locality) and lightweight architectures suited for low-data regimes.
     \item \textbf{Recurrent Neural Networks for Image Classification:} Cite literature/sources motivating sequential image modeling (e.g., treating image rows, columns, or patch sequences as temporal steps via LSTM/GRU) and why this represents an unconventional/original direction for CIFAR-10.
 \end{itemize}
 
 \subsection{Transfer Learning and Fine-Tuning Strategies (Challenge 2)}
 \begin{itemize}
     \item \textbf{Pretrained Vision Transformers:} Discuss large-scale pretraining (e.g., ImageNet-21k/1k via \texttt{timm/vit\_tiny\_patch16\_224.augreg\_in21k\_ft\_in1k}), linear probing vs. partial/full unfreezing, and optimization schedules.
-    \item \textbf{Pretrained Convolutional Architectures:} Discuss the external dataset and pretraining paradigm for your chosen CNN backbone (e.g., ResNet, ConvNeXt, or EfficientNet pretrained on ImageNet) and adaptation to upsampled CIFAR-10 inputs.
-    \item \textbf{Originality Statement:} Explicitly identify which method(s), regularization strategies, or training techniques go beyond explicit course coverage and explain their origin.
 \end{itemize}
+
+\subsubsection{Pretrained Convolutional Networks}
+Transfer learning with a frozen backbone and a new head, and fine-tuning of the top layers, were covered in the course and illustrated by the testbed. For the CNN backbone we chose ConvNeXt \cite{liu2022convnext}, which modernizes a ResNet with design choices borrowed from Vision Transformers and matches hierarchical Transformers on ImageNet. This made it a fair CNN counterpart to the pretrained ViT. We used the checkpoint pretrained on ImageNet-22k, since its authors report that the larger pretraining dataset improves accuracy. When fine-tuning, we gave the pretrained layers a lower learning rate than the new head, a common practice that keeps the features close to their pretrained values.
+
+\subsubsection{Originality Statement}
+Two techniques in our final Challenge~1 CNN go beyond the course material, namely CutMix \cite{yun2019cutmix} and cosine learning-rate decay \cite{loshchilov2017sgdr}. Label smoothing \cite{szegedy2016inception} and model ensembles were also evaluated during development but were not adopted in the selected models. The idea of ensembling came from Nielsen's online book \cite{nielsen2015}, an educational resource on the fundamentals of neural networks and deep learning suggested by the TA, which describes ensembles as a way to increase accuracy.
 
 \section{Experimental Setup and Validation Framework}
 \subsection{Data Splits and Evaluation Protocol}
@@ -247,11 +255,85 @@ As shown in Figure~\ref{fig:vit-per-pair}, the identity of the class pair had a 
 \end{figure}
 
 \subsection{Method 2: Convolutional Neural Network (CNN)}
-\begin{itemize}
-    \item \textbf{Architecture \& Rationale:} Describe the custom or lightweight CNN design (conv blocks, pooling, normalization, dropout) and why local spatial priors benefit a 100-sample regime.
-    \item \textbf{Hyperparameter Exploration:} Detail tuning of filter counts, regularization (L2, dropout, label smoothing), and optimizer settings.
-    \item \textbf{Validation Results:} Report validation accuracy across sampled subsets and compare against the scratch ViT.
-\end{itemize}
+
+\subsubsection{Architecture \& Rationale}
+The CNN is a compact network trained from random initialization on the original $32 \times 32$ images. It stacks three convolutional blocks, each consisting of a $3 \times 3$ convolution, batch normalization, a ReLU activation, and $2 \times 2$ max pooling. The blocks have $32$, $64$, and $128$ channels, so the spatial resolution falls from $32 \times 32$ to $4 \times 4$ while the number of channels grows. Global average pooling reduces the final feature map to a $128$-dimensional vector, which passes through a dropout layer (disabled in the baseline) to a linear classifier with two outputs. The network has about $94$k parameters. The baseline was trained with AdamW (learning rate $10^{-3}$, weight decay $10^{-2}$) and cross-entropy loss for $100$ epochs with batch size $32$, a constant learning rate, and no augmentation.
+
+Convolution suits this regime because it builds two assumptions about natural images into the architecture. Each filter sees only a small neighbourhood (locality), and the same filter is applied at every position (weight sharing), which makes the learned features translation equivariant. Max pooling adds some invariance to small shifts. A ViT has to learn these spatial relations from the data, which is difficult with only $100$ training images. Weight sharing also keeps the parameter count small, which reduces, though does not remove, the capacity to memorize the training dataset. Global average pooling replaces a large fully connected layer \cite{lin2014nin}, so the classifier adds only $258$ parameters. The model was deliberately kept small so that later stages could test whether capacity or the training procedure limited accuracy.
+
+\subsubsection{Hyperparameter Exploration}
+We tuned in stages. Each candidate ran on all $10$ development seeds and was compared with the stage reference by mean accuracy and paired wins and losses. Learning curves on seeds $0$--$2$ identified the main remaining problem, which set the next stage.
+
+\paragraph{Stage 1: stability.} The baseline reached $85.77 \pm 5.49\%$, but its curves (Figure~\ref{fig:cnn-curves-baseline}) were unstable. Validation loss spiked to $2.1$ and training accuracy itself collapsed at times, so the optimization, not overfitting, was at fault. Two causes were likely: a final batch of only $4$ images per epoch (noisy gradients and batch-norm statistics) and a learning rate that never decays. Lower learning rates did not help ($\pm 0.2$ points). Dropping the last batch ($+2.06$, $8$/$2$ wins/losses), cosine decay \cite{loshchilov2017sgdr} ($+1.94$, $9$/$1$), and both together ($+1.96$, $9$/$1$) all did. We adopted both, which address both causes.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/ryo_c1_cnn_curves_baseline.png}
+    \caption{Baseline CNN learning curves on development seeds 0--2. Dashed: training. Solid: validation.}
+    \label{fig:cnn-curves-baseline}
+\end{figure}
+
+\paragraph{Stage 2: augmentation.} With stable training (Figure~\ref{fig:cnn-curves-stable}), a new problem appeared. Training accuracy reached $100\%$ by epoch $12$--$16$ and training loss fell to about $0.001$, after which validation loss stayed flat. The model had memorized the $100$ images and received almost no further learning signal. Augmentation makes the training task harder and more varied, so we tested random cropping (padding $4$), horizontal flipping, color jitter, and CutMix \cite{yun2019cutmix}, which pastes a patch from another training image and mixes the labels by area (applied to half of the batches). Against no augmentation ($87.73\%$), single policies changed accuracy by less than $0.7$ points with no consistent wins. Only the full combination of crop, flip, color jitter, and CutMix was clearly better, reaching $88.89 \pm 4.54\%$ ($+1.16$, $7$/$2$), and we adopted it.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/ryo_c1_cnn_curves_cosine_drop_last.png}
+    \caption{Learning curves after Stage 1 (cosine decay and \texttt{drop\_last}), seeds 0--2. Training loss reaches almost zero early.}
+    \label{fig:cnn-curves-stable}
+\end{figure}
+
+\paragraph{Stages 3--6: no further gains.} With augmentation (Figure~\ref{fig:cnn-curves-aug}), training loss stayed near $0.06$, $100\%$ training accuracy arrived only after epoch $43$--$85$, and validation loss kept falling until late in training. A gap to training accuracy remained, but validation loss did not rise, so it was not the usual overfitting. We tested whether the optimizer, regularization, capacity, or ensembling could close it (Table~\ref{tab:cnn-stages}). No candidate gained more than $0.2$ points or won clearly. Lower learning rates and fewer epochs hurt, and the small gains from $200$ epochs and residual blocks were within noise, with $200$ epochs doubling training time ($19.8$ vs.\ $10.3$\,s). Ensembles of $3$ and $5$ models gave no gain at $28$ and $49$\,s. We concluded that the remaining gap reflects the limited data rather than a tunable setting, and kept the Stage 2 configuration.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/ryo_c1_cnn_curves_crop_flip_color_cutmix.png}
+    \caption{Learning curves after Stage 2 (crop, flip, color jitter, and CutMix), seeds 0--2. Training loss no longer reaches zero.}
+    \label{fig:cnn-curves-aug}
+\end{figure}
+
+\begin{table}[H]
+    \centering
+    \caption{Stages 3--6 against the Stage 2 configuration ($88.89 \pm 4.54\%$) on the 10 development seeds. $\Delta$ is the mean paired difference and W/L the seeds won and lost.}
+    \label{tab:cnn-stages}
+    \small
+    \begin{tabular}{llccc}
+        \toprule
+        Stage          & Candidate                        & Accuracy (\%)    & $\Delta$ (points) & W/L \\
+        \midrule
+        Optimization   & lr $3\times10^{-4}$ (wd 0, 0.01, 0.1) & $87.23$--$87.27$ & $-1.66$ to $-1.61$ & 1/9 \\
+                       & lr $10^{-3}$ (wd 0, 0.1)         & $88.91$--$88.93$ & $+0.03$ to $+0.04$ & 2/1, 3/1 \\
+                       & lr $3\times10^{-3}$ (wd 0, 0.01, 0.1) & $88.76$--$88.90$ & $-0.13$ to $+0.01$ & 3/4 to 5/5 \\
+                       & 50 epochs                        & $87.20 \pm 5.70$ & $-1.69$           & 2/8 \\
+                       & 150 epochs                       & $88.93 \pm 4.45$ & $+0.04$           & 5/3 \\
+                       & 200 epochs                       & $89.07 \pm 4.41$ & $+0.19$           & 5/3 \\
+        \midrule
+        Regularization & Dropout 0.1                      & $89.00 \pm 4.61$ & $+0.11$           & 5/4 \\
+                       & Dropout 0.2                      & $88.77 \pm 4.63$ & $-0.11$           & 3/5 \\
+                       & Dropout 0.3                      & $88.41 \pm 5.00$ & $-0.47$           & 1/8 \\
+                       & Label smoothing 0.05             & $88.91 \pm 4.53$ & $+0.03$           & 4/3 \\
+                       & Label smoothing 0.1              & $88.89 \pm 4.71$ & $+0.00$           & 5/3 \\
+        \midrule
+        Architecture   & Width 16                         & $87.63 \pm 5.42$ & $-1.26$           & 1/8 \\
+                       & Width 64                         & $88.76 \pm 5.09$ & $-0.13$           & 4/6 \\
+                       & Residual blocks                  & $89.09 \pm 4.65$ & $+0.20$           & 6/4 \\
+        \midrule
+        Ensemble       & 3 models                         & $88.74 \pm 5.42$ & $-0.14$           & 5/4 \\
+                       & 5 models                         & $88.70 \pm 5.13$ & $-0.19$           & 5/5 \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\paragraph{Stage 7: training speed.} Color jitter doubled training time ($10.3$ vs.\ $5.1$\,s for crop and flip alone) because it ran per image on the CPU. We reimplemented it on the GPU, applied to whole batches. Accuracy was $88.63 \pm 5.03\%$ ($-0.26$, $3$/$6$), within the variation across splits, while training time fell to $5.9$\,s. The learning curves are essentially unchanged (Figure~\ref{fig:cnn-curves-final}), so we adopted this version as the final model. It uses the baseline architecture trained with AdamW (learning rate $10^{-3}$, weight decay $10^{-2}$) for $100$ epochs with batch size $32$, cosine decay, \texttt{drop\_last}, random crop and flip, GPU color jitter, and CutMix with probability $0.5$.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=0.8\linewidth]{figures/ryo_c1_cnn_curves_crop_flip_gpucolor_cutmix.png}
+    \caption{Learning curves of the final CNN (GPU color jitter), seeds 0--2.}
+    \label{fig:cnn-curves-final}
+\end{figure}
+
+\subsubsection{Validation Results}
+On the development seeds, the final CNN reached $88.63 \pm 5.03\%$, $2.86$ points above the baseline ($8$/$2$) and $8.8$ points above the selected scratch ViT ($79.81\%$). Because all stages were selected on the same $10$ seeds, we also evaluated the baseline and the final model on $10$ held-out seeds ($10$--$19$) that played no part in any decision. The final model again outperformed the baseline, $83.30 \pm 10.53\%$ against $79.89 \pm 11.30\%$ ($+3.41$, $9$/$1$), so the improvement carries over to unseen splits. Both models scored $5$--$6$ points lower than on the development seeds. Since the untuned baseline dropped by a similar amount, the drop reflects harder class pairs rather than selection bias.
 
 \subsection{Method 3: Recurrent Neural Network (RNN)}
 \begin{itemize}
@@ -270,8 +352,9 @@ As shown in Figure~\ref{fig:vit-per-pair}, the identity of the class pair had a 
         \begin{tabular}{@{}lccccc@{}}
             \toprule
             \textbf{Method} & \textbf{Key Configuration}            & \textbf{Val Accuracy (\%)}     & \textbf{Test Accuracy (\%)}    & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
+            Testbed baseline (scratch ViT) & Patch 4, Depth 3, Dim 128, no augmentation & $79.64 \pm 6.82$ & $72.56 \pm 9.51$ & $6.17$ & $0.29$ \\
             ViT (Scratch)   & Patch 4, Depth 3, Dim 128             & $79.81 \pm 6.69$               & $73.07 \pm 9.50$               & $6.64$                  & $0.29$                      \\
-            CNN (Scratch)   & \placeholder{[e.g., 3-Block ConvNet]} & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
+            CNN (Scratch)   & 3 conv blocks (32/64/128), linear head & $88.63 \pm 5.03$               & $83.72 \pm 8.40$               & $5.99$                  & $0.05$                      \\
             RNN (Scratch)   & \placeholder{[e.g., 2-Layer Bi-GRU]}  & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\ \bottomrule
         \end{tabular}%
     }
@@ -283,8 +366,11 @@ The from-scratch ViT achieved a final test accuracy of $73.07 \pm 9.50\%$ while 
 
 In terms of the accuracy--cost tradeoff, the ViT is inexpensive at both training and inference time, and our screening experiments found no accuracy benefit from a wider model or longer training. Its main weaknesses are its sensitivity to the class pair and its limited ability to separate difficult pairs from only 50 examples per class.
 
-\placeholderblock{[Add comparison with the CNN and RNN and justify the final model selection once their results are available.]}
-\placeholderblock{[Discuss accuracy vs. training/inference time tradeoffs across the three methods, and justify which model(s) were selected for final evaluation.]}
+The CNN was the strongest Challenge~1 method. On the test instances it reached $83.72 \pm 8.40\%$, $10.65$ points above the scratch ViT and $11.16$ points above the testbed baseline, and it beat both on all $50$ instances (by $3.5$ to $28.6$ points). This matches the development ranking, although every method lost $5$--$7$ points on the test instances, consistent with harder class pairs. Its weakest pairs were the visually similar dog--cat ($61.3\%$ and $62.9\%$), deer--bird ($67.3\%$), and airplane--ship ($67.6\%$).
+
+The CNN was also the cheapest. It trained in $5.99$\,s per instance, slightly faster than the ViT ($6.64$\,s), and its inference ($0.05$\,ms per image) was about six times faster, likely because its convolutions run on progressively smaller feature maps while the ViT attends over $65$ tokens in every layer. Since the most accurate method is also the fastest, no separate fast alternative is needed, and we selected the CNN for Challenge~1.
+
+\placeholderblock{[Add the RNN comparison once its results are added.]}
 
 \section{Challenge 2: Learning with External Data and Pretrained Models}
 \placeholderblock{(Team of 3 requirement: Evaluate at least 2 high-level methods in detail.)}
@@ -297,56 +383,85 @@ In terms of the accuracy--cost tradeoff, the ViT is inexpensive at both training
 \end{itemize}
 
 \subsection{Method 2: Pretrained Convolutional Neural Network (CNN)}
-\begin{itemize}
-    \item \textbf{Pretrained Backbone \& Compliance:} Specify the pretrained CNN checkpoint, its external pretraining dataset, and input preprocessing pipeline.
-    \item \textbf{Fine-Tuning Strategies:} Detail head replacement, frozen vs. partial layer unfreezing, regularization, and learning rate schedules.
-    \item \textbf{Validation Results:} Report validation accuracy and compare feature transferability against the pretrained ViT.
-\end{itemize}
+
+\subsubsection{Pretrained Backbone \& Compliance}
+We used ConvNeXt-Tiny \cite{liu2022convnext} from \texttt{timm} (\texttt{convnext\_tiny.fb\_in22k\_ft\_in1k}, $28$M parameters), pretrained on ImageNet-22k and fine-tuned on ImageNet-1k. Neither dataset contains CIFAR-10 images, so the checkpoint satisfies the Challenge~2 constraint. ConvNeXt modernizes a ResNet with design choices from Vision Transformers, such as $7 \times 7$ depthwise convolutions, LayerNorm, and GELU, while keeping the convolutional inductive biases that helped in Challenge~1. This makes it a natural CNN counterpart to the pretrained ViT. Inputs used the checkpoint's own preprocessing, which upsamples the $32 \times 32$ images to $224 \times 224$ and applies ImageNet normalization. The classifier was replaced by a two-class linear layer. With a frozen backbone, the $768$-dimensional features are computed once per image and cached, so training touches only the linear head.
+
+\subsubsection{Fine-Tuning Strategies}
+We compared two regimes, both trained with AdamW (weight decay $10^{-2}$) for $10$ epochs with batch size $32$. The baseline freezes the backbone and trains only the new head on cached features (learning rate $10^{-3}$, $1{,}538$ trainable parameters). The second also fine-tunes the last of the four ConvNeXt stages and the head's LayerNorm ($15.5$M trainable parameters), with learning rate $10^{-4}$ for the backbone and $10^{-3}$ for the head. The lower backbone rate keeps the pretrained features close to their starting point, which limits overfitting to $100$ images.
+
+\subsubsection{Validation Results}
+Both regimes reached $99.39\%$ on the development seeds ($\pm 0.38$ frozen, $\pm 0.60$ fine-tuned), with $5$ wins and $3$ losses for fine-tuning. The frozen ConvNeXt was also $0.5$ points above the testbed's frozen ViT-Tiny on the same seeds ($98.89\%$). The learning curves (Figure~\ref{fig:c2cnn-curves}) explain the tie. Fine-tuning reached $100\%$ training accuracy in the first epoch and cut the final validation loss by half or more, so the model became more confident on images it already classified correctly. Validation accuracy, however, was already saturated, and the few remaining errors were not fixed. Neither regime shows a rising validation loss. Since fine-tuning gave no accuracy gain but took $3.5$ times longer to train ($8.4$ vs.\ $2.4$\,s) and slowed inference ($6.5$ vs.\ $5.0$\,ms per image), we selected the frozen backbone.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/ryo_c2_cnn_curves.png}
+    \caption{ConvNeXt-Tiny learning curves on development seeds 0--2, frozen backbone versus last stage fine-tuned. Dashed: training. Solid: validation.}
+    \label{fig:c2cnn-curves}
+\end{figure}
 
 \subsection{Challenge 2 Comparative Summary and Tradeoffs}
-\begin{table}[h!]
+\begin{table}[H]
     \centering
-    \caption{Challenge 2 Validation Performance and Computational Cost Across Sampled Subsets}
+    \caption{Challenge 2 Validation and Test Performance and Computational Cost Across Sampled Subsets}
     \label{tab:c2_results}
-    \begin{tabular}{@{}lcccc@{}}
-        \toprule
-        \textbf{Method} & \textbf{Fine-Tuning Regime}                     & \textbf{Val Accuracy (\%)}     & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
-        Pretrained ViT  & \placeholder{[e.g., Frozen + Linear Head]}      & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
-        Pretrained ViT  & \placeholder{[e.g., Last Block Unfrozen]}       & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
-        Pretrained CNN  & \placeholder{[e.g., Frozen / Partial Unfreeze]} & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\ \bottomrule
-    \end{tabular}
+    \small
+    \resizebox{\linewidth}{!}{%
+        \begin{tabular}{@{}lccccc@{}}
+            \toprule
+            \textbf{Method} & \textbf{Fine-Tuning Regime} & \textbf{Val Accuracy (\%)} & \textbf{Test Accuracy (\%)} & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
+            Testbed baseline (ViT-Tiny) & Frozen, linear head              & $98.89 \pm 0.83$ & $97.27 \pm 2.74$ & $2.72$ & $3.69$ \\
+            ViT fast (ViT-Tiny)         & Frozen, logistic regression      & $99.31 \pm 0.61$ & $97.88 \pm 2.46$ & $0.60$ & $2.68$ \\
+            ViT final (ViT-Small)       & Last block fine-tuned            & $99.50 \pm 0.42$ & $98.91 \pm 1.54$ & $5.51$ & $5.97$ \\
+            CNN (ConvNeXt-Tiny)         & Frozen, linear head              & $99.39 \pm 0.38$ & $98.32 \pm 1.93$ & $1.34$ & $4.40$ \\ \bottomrule
+        \end{tabular}%
+    }
 \end{table}
-\placeholderblock{[Analyze the computational cost of $224 \times 224$ forward passes, feature caching speedups, and the accuracy-vs-latency tradeoffs between your fast and high-accuracy models.]}
+
+\noindent Validation and test results follow the same protocol as Table~\ref{tab:c1_results}.
+
+Pretraining raised accuracy from about $84\%$ in Challenge~1 to $97$--$99\%$, and every method beat the testbed baseline on the test instances. The ViT-Small with its last block fine-tuned was the most accurate ($98.91 \pm 1.54\%$), $0.59$ points above ConvNeXt ($44$ of $50$ instances). ConvNeXt in turn beat the baseline by $1.06$ points ($47$/$2$) and the fast ViT by $0.44$ points ($39$/$8$). All development accuracies were within $0.6$ points of each other, so the larger and harder test set separated the methods more clearly. Dog--cat remained the hardest pair for every method ($90$--$91\%$ for ConvNeXt, $92$--$93\%$ for ViT-Small).
+
+Cost is dominated by the $224 \times 224$ forward pass. With a frozen backbone, each image passes through it once and only a small head is trained, so the frozen methods train in $0.6$--$2.7$\,s. Fine-tuning the last ViT block requires a full forward and backward pass every epoch, and with the larger ViT-Small it takes $5.51$\,s. We selected the ViT-Small for Challenge~2 and the fast ViT as its faster alternative, which trains in $0.60$\,s and runs inference in $2.68$\,ms per image at a cost of $1.0$ point. ConvNeXt lies between the two, $0.59$ points below the best at a quarter of its training time.
 
 \section{Final Evaluation Results and Discussion}
 \subsection{Performance on Final Test Splits}
-\begin{table}[h!]
+\begin{table}[H]
     \centering
-    \caption{Final Evaluation Results on Instructor-Provided Test Splits}
+    \caption{Final Evaluation Results on the 50 Instructor-Provided Test Instances}
     \label{tab:final_results}
+    \small
+    \resizebox{\linewidth}{!}{%
     \begin{tabular}{@{}llccc@{}}
         \toprule
-        \textbf{Challenge} & \textbf{Selected Model}                            & \textbf{Test Accuracy (\%)} & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
-        Challenge 1        & \placeholder{[Best C1 Model]}                      & \placeholder{[Score]}       & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
-        Challenge 1 (Alt)  & \placeholder{[Fast C1 Alternative, if applicable]} & \placeholder{[Score]}       & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
-        Challenge 2        & \placeholder{[Best C2 Model]}                      & \placeholder{[Score]}       & \placeholder{[Time]}    & \placeholder{[Latency]}     \\
-        Challenge 2 (Alt)  & \placeholder{[Fast C2 Alternative, if applicable]} & \placeholder{[Score]}       & \placeholder{[Time]}    & \placeholder{[Latency]}     \\ \bottomrule
-    \end{tabular}
+        \textbf{Challenge} & \textbf{Model}                                    & \textbf{Test Accuracy (\%)} & \textbf{Train Time (s)} & \textbf{Inference (ms/img)} \\ \midrule
+        Challenge 1        & Testbed baseline (scratch ViT)                    & $72.56 \pm 9.51$            & $6.17$                  & $0.29$                      \\
+        Challenge 1        & \textbf{CNN (scratch)}                            & $\mathbf{83.72 \pm 8.40}$   & $5.99$                  & $0.05$                      \\ \midrule
+        Challenge 2        & Testbed baseline (ViT-Tiny, frozen)               & $97.27 \pm 2.74$            & $2.72$                  & $3.69$                      \\
+        Challenge 2        & \textbf{ViT-Small, last block fine-tuned}         & $\mathbf{98.91 \pm 1.54}$   & $5.51$                  & $5.97$                      \\
+        Challenge 2 (Alt)  & ViT-Tiny, logistic regression                     & $97.88 \pm 2.46$            & $0.60$                  & $2.68$                      \\ \bottomrule
+    \end{tabular}%
+    }
 \end{table}
 
+\noindent Both selected models beat their testbed baselines on every one of the $50$ instances, by $11.16$ points in Challenge~1 and $1.65$ points in Challenge~2. The fast Challenge~2 alternative still beats its baseline on $49$ instances ($+0.61$ points, one tie). Challenge~1 needs no fast alternative because the CNN is also the fastest method.
+
 \subsection{Synthesis of Findings and Limitations}
-\begin{itemize}
-    \item \textbf{Inductive Bias vs. Pretraining:} Synthesize how architectural priors (CNN vs. ViT vs. RNN) govern performance in Challenge 1 versus how large-scale pretraining changes the ranking in Challenge 2.
-    \item \textbf{Tradeoff Analysis:} Discuss practical deployment considerations (memory footprint, feature caching, training speed, inference latency) and failure modes observed across specific CIFAR-10 class pairs.
-\end{itemize}
+\paragraph{Inductive bias versus pretraining.} Without external data, the architecture's built-in assumptions mattered most. The CNN, whose convolutions encode locality and translation equivariance, beat the scratch ViT by $10.7$ points on the test instances, and the RNN variants ($73.4$--$80.5\%$) fell in between. The best RNN was the one with a convolutional stem, which again points to local spatial structure as the key prior when only $100$ images are available. Pretraining removed most of this difference. All Challenge~2 methods, including the baseline, were within $1.7$ points of each other, and a ViT, the weakest family from scratch, became the most accurate.
+
+\paragraph{Tradeoffs.} All methods were cheap, at about $10$\,s or less of training per instance and at most $6$\,ms per image on a T4. The main costs were the $224 \times 224$ forward pass in Challenge~2 and per-image CPU augmentation in Challenge~1, which we moved to the GPU. Frozen backbones with cached features were the most efficient option, since each image passes through the pretrained model only once. Extra computation, such as longer training, ensembles, and fine-tuning ConvNeXt, raised cost without improving accuracy.
+
+\paragraph{Failure modes.} Errors concentrated on visually similar pairs. Dog--cat was the hardest pair for the CNN ($61$--$63\%$), the scratch ViT ($53\%$), and every pretrained model ($86$--$93\%$). Deer--bird and airplane--ship were also difficult from scratch.
+
+\paragraph{Limitations.} Hyperparameters were selected on the same $10$ development seeds, which may bias development accuracy upward, although the held-out seeds suggest that the CNN's improvements generalize. The development seeds also underrepresented hard pairs, so every method scored lower on the test instances. Finally, each method was developed by a different team member with a slightly different search protocol, so small differences between methods should be read with care.
 
 \section{Conclusion}
-\placeholderblock{[Summarize the main conclusions from both challenges, reiterating your best-performing architectures, key validation insights, and potential directions for future improvement under few-sample constraints.]}
+We studied binary CIFAR-10 classification from $50$ images per class, with and without external pretraining. From scratch, a small CNN with a stable schedule and strong augmentation including CutMix was both the most accurate and the fastest method, reaching $83.72\%$ on the $50$ test instances, $11.2$ points above the testbed baseline. Learning curves guided its development by exposing first unstable optimization and then memorization. With pretraining, accuracy rose to about $99\%$. A ViT-Small with its last block fine-tuned was best at $98.91\%$, with a frozen ViT-Tiny and logistic regression as a faster alternative. Overall, built-in spatial priors mattered most without external data, and the quality of pretrained features mattered most with it. Future work could target the hardest pairs, such as dog--cat, for example with test-time augmentation or stronger mixing augmentations.
 
 \section{Team Member Contributions}
 \begin{itemize}
     \item \textbf{Quinton Shannon:} Developed and ran the staged from-scratch ViT experiments for Challenge 1, contributed to the shared augmentation pipeline and experiment-running code, and selected the final ViT configuration from the development results. Contributed to the report abstract and introduction, the Challenge 1 ViT literature review (Section 2.1.1), and the from-scratch ViT method and results section (Section 4.1).
-    \item \placeholderblock{\textbf{[Member 2 Name]:} [Detail specific responsibilities.]}
+    \item \textbf{Ryo Sato:} Developed and ran the staged from-scratch CNN experiments for Challenge 1 and the pretrained ConvNeXt-Tiny experiments for Challenge 2. Wrote the shared official evaluation code for the 50 final test instances. Wrote the CNN literature review and the originality statement (Sections 2.1 and 2.2), the CNN method and results section (Section 4.2), the Challenge 1 comparative summary (Section 4.4), the pretrained CNN section (Section 5.2), the Challenge 2 comparative summary (Section 5.3), the final evaluation results (Section 6.1), and the synthesis and conclusion (Sections 6.2 and 7).
     \item \placeholderblock{\textbf{[Member 3 Name]:} [Detail specific responsibilities, e.g., Challenge 2 pretrained CNN experiments, literature review compilation, final test split evaluation, and video presentation.]}
 \end{itemize}
 
@@ -356,6 +471,24 @@ In terms of the accuracy--cost tradeoff, the ViT is inexpensive at both training
 
     \bibitem{steiner2021}
     A. Steiner, A. Kolesnikov, X. Zhai, R. Wightman, J. Uszkoreit, and L. Beyer, ``How to Train Your ViT? Data, Augmentation, and Regularization in Vision Transformers,'' \emph{Transactions on Machine Learning Research}, 2022. Available at \url{https://arxiv.org/abs/2106.10270}.
+
+    \bibitem{lin2014nin}
+    M. Lin, Q. Chen, and S. Yan, ``Network In Network,'' in \emph{International Conference on Learning Representations (ICLR)}, 2014. Available at \url{https://arxiv.org/abs/1312.4400}.
+
+    \bibitem{loshchilov2017sgdr}
+    I. Loshchilov and F. Hutter, ``SGDR: Stochastic Gradient Descent with Warm Restarts,'' in \emph{International Conference on Learning Representations (ICLR)}, 2017. Available at \url{https://arxiv.org/abs/1608.03983}.
+
+    \bibitem{yun2019cutmix}
+    S. Yun, D. Han, S. J. Oh, S. Chun, J. Choe, and Y. Yoo, ``CutMix: Regularization Strategy to Train Strong Classifiers with Localizable Features,'' in \emph{IEEE/CVF International Conference on Computer Vision (ICCV)}, 2019. Available at \url{https://arxiv.org/abs/1905.04899}.
+
+    \bibitem{liu2022convnext}
+    Z. Liu, H. Mao, C.-Y. Wu, C. Feichtenhofer, T. Darrell, and S. Xie, ``A ConvNet for the 2020s,'' in \emph{IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 2022. Available at \url{https://arxiv.org/abs/2201.03545}.
+
+    \bibitem{nielsen2015}
+    M. A. Nielsen, \emph{Neural Networks and Deep Learning}, Determination Press, 2015. Available at \url{https://neuralnetworksanddeeplearning.com/}. The website's content was no longer available at the time of writing.
+
+    \bibitem{szegedy2016inception}
+    C. Szegedy, V. Vanhoucke, S. Ioffe, J. Shlens, and Z. Wojna, ``Rethinking the Inception Architecture for Computer Vision,'' in \emph{IEEE Conference on Computer Vision and Pattern Recognition (CVPR)}, 2016. Available at \url{https://arxiv.org/abs/1512.00567}.
 
     \bibitem{placeholder2}
     \placeholder{[Author(s)]}, ``\placeholder{[Title of Paper, Course Lecture, or Resource]},'' \emph{\placeholder{[Venue / Source]}}, \placeholder{[Year]}.
