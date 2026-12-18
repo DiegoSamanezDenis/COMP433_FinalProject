@@ -46,7 +46,7 @@
 \author{
     Quinton Shannon (40283158) \and
     Ryo Sato (40279749) \and
-    \placeholder{[Member 3 Name] ([Student ID 3])}
+    Diego Samanez Denis (40286385)
 }
 \date{December 18, 2026}
 
@@ -86,14 +86,12 @@ Steiner et al.\ report that ViTs generally rely more on augmentation and regular
 \subsubsection{Convolutional Neural Networks}
 Our CNN follows the convolutional design covered in the course lectures. Small shared filters encode locality and translation equivariance, which ViTs must instead learn from data \cite{dosovitskiy2020}, so a CNN should need fewer examples to learn spatial structure. We kept the network small and replaced the fully connected classifier with global average pooling \cite{lin2014nin}, which removes most classifier parameters that could overfit. The training procedure drew on two further sources. Cosine learning-rate decay \cite{loshchilov2017sgdr} anneals the step size smoothly to zero and fixed the late-training instability we observed. CutMix \cite{yun2019cutmix} extends Mixup by pasting a rectangular patch from another image instead of blending whole images, so local image structure stays realistic while labels are mixed by area. CutMix was part of the only augmentation policy that clearly improved accuracy and is our main technique beyond the course.
 
-\begin{itemize}
-    \item \textbf{Recurrent Neural Networks for Image Classification:} Cite literature/sources motivating sequential image modeling (e.g., treating image rows, columns, or patch sequences as temporal steps via LSTM/GRU) and why this represents an unconventional/original direction for CIFAR-10.
-\end{itemize}
+\subsubsection{Recurrent Neural Networks for Image Classification}
+Processing an image as a sequence is a well-established benchmark for recurrent models: pixel-wise and row-wise MNIST have been used to study long-range memory in RNNs \cite{le2015irnn}. We started with the row-wise framing, where every row (or column) of the $32 \times 32$ image is one time step with $96$ values. Vanilla RNNs have problems propagating information across many steps \cite{pascanu2013difficulty}, so we tried the gated LSTM \cite{hochreiter1997lstm} and GRU \cite{cho2014gru} cells that are competitive with each other on sequence tasks \cite{chung2014empirical}. We also tried the bidirectional reading \cite{schuster1997brnn}, as the final one-directional state is dominated by the last rows read. Our row+column variant is inspired by ReNet \cite{visin2015renet}, which uses RNNs instead of convolutions sweeping the image horizontally and vertically. We picked the RNN because it has no 2D locality prior. This makes it a natural foil to the CNN (strong prior) and ViT (weak prior) to test the team's hypothesis that inductive bias is most important when the data is scarce. For a direct test, we tried adding just one convolutional layer in front of the RNN, inspired by the findings that a convolutional stem helps attention models see better \cite{xiao2021early}. For training, we follow the common practices for small recurrent models: AdamW \cite{loshchilov2019adamw}, dropout \cite{srivastava2014dropout} and gradient clipping \cite{pascanu2013difficulty}.
 
 \subsection{Transfer Learning and Fine-Tuning Strategies (Challenge 2)}
-\begin{itemize}
-    \item \textbf{Pretrained Vision Transformers:} Discuss large-scale pretraining (e.g., ImageNet-21k/1k via \texttt{timm/vit\_tiny\_patch16\_224.augreg\_in21k\_ft\_in1k}), linear probing vs. partial/full unfreezing, and optimization schedules.
-\end{itemize}
+\subsubsection{Pretrained Vision Transformers}
+We obtained the checkpoints from the AugReg study \cite{steiner2021} -- the ViT-Ti/S/B models pretrained on ImageNet-21k with tuning for transfer on augmentations and regularizations and fine-tuned on ImageNet-1k -- via \texttt{timm} \cite{wightman2019timm}. Large scale pretraining is known to transfer well to small downstream datasets, including few-shot settings \cite{kolesnikov2020bit, yosinski2014transferable}, and stronger ImageNet models lead to better linear-probe features \cite{kornblith2019better}. This motivated our first question, whether a single-pass feature extractor followed by a fitted classifier can replace the testbed's gradient-trained head. We evaluated two alternatives: L2-regularized logistic regression, following the linear-evaluation protocol of Kornblith et al.~\cite{kornblith2019better}, and the nearest-class-mean rule used in prototypical networks \cite{snell2017prototypical}. Second, how much of the backbone should be adapted? Since full fine-tuning can distort good pretrained features when the target dataset is small \cite{kumar2022finetuning}, we tried a frozen backbone, partially unfrozen backbone, and fully fine-tuned backbone. Following the discriminative learning-rate idea of ULMFiT \cite{howard2018ulmfit}, we also assigned a smaller learning rate to the pretrained layers compared to the new head.
 
 \subsubsection{Pretrained Convolutional Networks}
 Transfer learning with a frozen backbone and a new head, and fine-tuning of the top layers, were covered in the course and illustrated by the testbed. For the CNN backbone we chose ConvNeXt \cite{liu2022convnext}, which modernizes a ResNet with design choices borrowed from Vision Transformers and matches hierarchical Transformers on ImageNet. This made it a fair CNN counterpart to the pretrained ViT. We used the checkpoint pretrained on ImageNet-22k, since its authors report that the larger pretraining dataset improves accuracy. When fine-tuning, we gave the pretrained layers a lower learning rate than the new head, a common practice that keeps the features close to their pretrained values.
@@ -336,11 +334,69 @@ We tuned in stages. Each candidate ran on all $10$ development seeds and was com
 On the development seeds, the final CNN reached $88.63 \pm 5.03\%$, $2.86$ points above the baseline ($8$/$2$) and $8.8$ points above the selected scratch ViT ($79.81\%$). Because all stages were selected on the same $10$ seeds, we also evaluated the baseline and the final model on $10$ held-out seeds ($10$--$19$) that played no part in any decision. The final model again outperformed the baseline, $83.30 \pm 10.53\%$ against $79.89 \pm 11.30\%$ ($+3.41$, $9$/$1$), so the improvement carries over to unseen splits. Both models scored $5$--$6$ points lower than on the development seeds. Since the untuned baseline dropped by a similar amount, the drop reflects harder class pairs rather than selection bias.
 
 \subsection{Method 3: Recurrent Neural Network (RNN)}
-\begin{itemize}
-    \item \textbf{Architecture \& Rationale:} Explain how $32 \times 32$ images are serialized into sequences (e.g., row-by-row pixel vectors or flattened patches fed into a Bi-LSTM or GRU) and why this architecture is appropriate to explore.
-    \item \textbf{Hyperparameter Exploration:} Detail hidden state size, number of recurrent layers, sequence framing, and gradient clipping/regularization.
-    \item \textbf{Validation Results:} Report validation performance and behavioral observations (e.g., convergence speed, overfitting tendencies).
-\end{itemize}
+
+\subsubsection{Architecture \& Rationale}
+The RNN treats the image as a sequence. In the standard architecture, each of the $32$ rows is one time step where the input is the row's $32 \times 3 = 96$ pixel values. Alternatively, the architecture can be modified to treat columns as a sequence, or rows and columns as two separate sequences each with its own RNN (ReNet-style \cite{visin2015renet}) or the RNN may be reading non-overlapping $4 \times 4$ or $8 \times 8$ patches in the raster order. The recurrent layer is an ordinary RNN, LSTM or GRU with $128$ hidden units. The sequence is encoded using either the last hidden state or mean/max pooling over all the time steps, followed by dropout and a linear layer of two outputs. This model was the weakest of the three, in terms of spatial prior, because it processes one row (or column) per step, so any 2-D structure must be learned from only $100$ images. So, the architecture tests our hypothesis regarding the inductive bias from a different angle than the CNN. The final architecture was a bidirectional GRU, which reads columns and has $174$k parameters.
+
+To diagnose our model, we created a hybrid model, which is the same GRU but before it there is a $3 \times 3$ convolution ($32$ channels), batch normalization, ReLU and $2 \times 2$ max-pooling, producing a $16 \times 16 \times 32$ map that the RNN reads as $16$ steps of $512$ values ($494$k parameters).
+
+\subsubsection{Hyperparameter Exploration}
+Models were trained from scratch using AdamW (learning rate of $10^{-3}$, weight decay of $0.01$), cross-entropy loss, batch size of $32$, for $100$ epochs, with a fixed learning rate and gradient norm clipping at $1.0$. Augmentation used the team's shared module, and its policy was selected in the augmentation stage and performed during training only. Hyperparameter optimization ran for ten rounds, each varying one set of hyperparameters. Each candidate was compared with the current anchor on splits $0$--$4$. A candidate could be promoted if it beat the anchor on at least $4$ out of $5$ splits and achieved mean accuracy that was higher by at least $0.5$ points. Among the passing candidates, the fastest within $0.5$ points of the best was promoted and if none passed, then the anchor was kept. All promoted configurations were re-evaluated on all $10$ development seeds. Figure~\ref{fig:rnn-screening} shows every screening comparison as a paired difference from the anchor.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/rnn_stages.png}
+    \caption{Screening results for the RNN on splits 0--4. Each point is the mean paired difference in accuracy from the stage anchor; candidates are grouped by stage. Bars show 95\% paired $t$ confidence intervals; blue marks the promoted candidate and orange the best side-branch candidate.}
+    \label{fig:rnn-screening}
+\end{figure}
+
+\paragraph{Cell type.} Gated bidirectional cells won by a clear margin. Bidirectional GRU added $3.17$ points compared to baseline unidirectional LSTM ($5$/$0$/$0$ wins). Vanilla RNN was $3$--$4$ points behind baseline. Bidirectional GRU added $3.36$ points on all $10$ seeds ($10$/$0$/$0$ wins, paired $t$-test $p = 0.001$).
+
+\paragraph{Readout.} Neither pooling method passed the rule. Max pooling was $+1.03$ points on average but won only $3$ of $5$ splits, so the last state was kept.
+
+\paragraph{Sequence framing.} Both columns ($+1.03$ points, $4$/$1$/$0$ wins) and rows+columns ($+1.26$ points, $4$/$1$/$0$ wins) passed screening, and columns were chosen for being faster. However, this choice could not withstand $10$ seeds criterion ($-0.10$ points against rows, $p = 0.92$). Therefore, framing effect is negligible. Patch sequences performed worse than rows.
+
+\paragraph{Augmentation.} Random crop (with padding of $4$), horizontal flip and colour jitter together brought $1.86$ points in screening ($4$/$0$/$1$ wins) and $2.26$ points on all $10$ seeds ($9$/$0$/$1$ wins, $p = 0.008$). This is consistent as the RNN model lacks built-in shift invariance and should learn it from additional shifted copies. In addition, augmentation increased training time approximately threefold, to $11$--$12$\,s per split.
+
+\paragraph{Regularization.} Dropout $0.3$ prior to the classifier resulted in $0.86$ gain in the screening, and $0.80$ gain on all $10$ seeds ($9$/$1$/$0$, $p = 0.006$). Higher weight decay and label smoothing were within noise.
+
+\paragraph{Optimization, training length, capacity.} None of these steps resulted in the winner. Learning rate $3\times10^{-3}$ was clearly worse ($-2.37$, $0$/$5$/$0$, $p = 0.004$) and cosine decay was slightly worse. $200$ epochs of training gave $0.20$ improvement for $2\times$ more expensive training period, while $50$ epochs gave $0.97$ drop for $2\times$ cheaper training period. Hidden dimensions of $64$ or $256$ and a second hidden layer affected the performance by less than $0.75$.
+
+\paragraph{Ensembling.} Adding flip test-time augmentation and using $3$ or $5$ model ensembles changed the accuracy by at most $0.26$ points at up to $5\times$ increased training cost, and therefore, was rejected.
+
+\paragraph{Hybrid.} Adding the convolutional stem was the most influential change of the experiment with a $+4.14$ gain in the screening ($5$/$0$/$0$) and $+3.99$ on all $10$ seeds ($10$/$0$/$0$, $p < 10^{-5}$) at about the same training time. It is reported as a side branch rather than promoted, since it became no longer a pure RNN and the goal was measuring the influence of locality.
+
+\subsubsection{Validation Results}
+Figure~\ref{fig:rnn-validation} (left) illustrates the selected improvements on the $10$ development seeds and Table~\ref{tab:rnn-results} reports all fully evaluated models. The final model achieved $\mathbf{82.49 \pm 4.96\%}$ on seeds $0$--$9$ compared to $76.17 \pm 6.04\%$ for the baseline LSTM ($+6.31$ points, $10$/$0$/$0$ wins, $p < 10^{-5}$). An untuned baseline is a weak reference, so we also trained an L2-regularized logistic regression on raw pixels. It achieved $78.34\%$, exceeding the baseline LSTM. Without tuning, the recurrent architecture performed worse than the linear one. The final RNN outperforms it by $4.14$ points ($10$/$0$/$0$). In the held-out seeds $10$--$19$, all the accuracies drop since the pairs are more difficult (Figure~\ref{fig:rnn-validation}, right), but the ranking remains the same. The final RNN achieves $76.76\%$ compared to $68.30\%$ for the baseline LSTM ($+8.46$, $9$/$1$/$0$, $p < 0.001$) and $72.81\%$ for pixel logistic regression ($+3.94$, $9$/$1$/$0$, $p = 0.004$). The hybrid achieves $81.59\%$ ($+4.83$ compared to the final RNN, $10$/$0$/$0$). The $5.7$ points gap between the two sets of seeds demonstrates both harder class pairs and the optimism of selecting on seeds $0$--$9$. The held-out estimate ($76.8\%$) was only $0.4$ points off from the final-test result ($76.4\%$, Section~\ref{sec:final-eval}).
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/rnn_progression.png}
+    \caption{RNN validation results. Left: accuracy after each promoted change on development seeds 0--9; the dotted line is pixel logistic regression and the orange point the conv-stem hybrid side branch. Right: accuracy of the fully evaluated models on development seeds 0--9, held-out seeds 10--19, and the 50 final-test instances.}
+    \label{fig:rnn-validation}
+\end{figure}
+
+\begin{table}[H]
+    \centering
+    \caption{RNN models evaluated on all 10 development seeds (0--9) and on the 10 held-out seeds (10--19). Accuracy is the mean $\pm$ sample standard deviation across splits; train time is per split on an NVIDIA Tesla T4, with times from the seeds 10--19 runs.}
+    \label{tab:rnn-results}
+    \small
+    \begin{tabular}{lcccc}
+        \toprule
+        Model                                       & Parameters & Dev accuracy (\%)                          & Held-out accuracy (\%)    & Train time (s)            \\
+        \midrule
+        Baseline (unidirectional LSTM, rows)        & $116$k     & $76.17 \pm 6.04$                           & $68.30 \pm 9.66$          & $4.4$                     \\
+        Pixel logistic regression ($C = 0.01$)      & $3$k       & $78.34 \pm 5.47$                           & $72.81 \pm 9.44$          & $0.2$                     \\
+        \textbf{Final} (bi-GRU, columns, aug., dropout 0.3) & $174$k & $\mathbf{82.49 \pm 4.96}$              & $76.76 \pm 11.25$         & $10.4$                    \\
+        Fast alternative (final, no augmentation)   & $174$k     & ---                                        & $73.63 \pm 9.48$          & $3.9$                     \\
+        Hybrid (conv stem + final RNN)              & $494$k     & $86.47 \pm 4.87$                           & $81.59 \pm 10.53$         & $10.6$                    \\
+        \bottomrule
+    \end{tabular}
+\end{table}
+
+\paragraph{Behaviour and cost.} Both changes that helped (augmentation and dropout) mitigate overfitting, while increased capacity, depth, training time or ensemble learning do not, which implies that for $100$ images the RNN is limited by generalization rather than by fitting. The final RNN takes about $10$\,s per split and classifies an image in $0.26$\,ms on a T4 GPU. Much of the training cost comes from augmentation done on the fly, without which the model could train $2.6\times$ as fast ($3.9$\,s) but loses $3$ points ($-3.13$ on held-out seeds $10$--$19$, $8$/$2$/$0$, $p = 0.02$). This is our faster alternative.
+
+\paragraph{Limitations.} Screening seeds are a subset of confirmation seeds, so development accuracies are overoptimistic, which is why held-out seeds have been added. Screening on $5$ splits has little power. The column framing has passed screening but failed confirmation, and the dropout improvement is small ($+0.80$ points) but consistent. Lastly, every model has trouble classifying cat from dog ($53$--$60\%$ on the final test), because the classes look similar and $50$ images per class is too few to separate them.
 
 \subsection{Challenge 1 Comparative Summary and Tradeoffs}
 \begin{table}[H]
@@ -355,7 +411,8 @@ On the development seeds, the final CNN reached $88.63 \pm 5.03\%$, $2.86$ point
             Testbed baseline (scratch ViT) & Patch 4, Depth 3, Dim 128, no augmentation & $79.64 \pm 6.82$ & $72.56 \pm 9.51$ & $6.17$ & $0.29$ \\
             ViT (Scratch)   & Patch 4, Depth 3, Dim 128             & $79.81 \pm 6.69$               & $73.07 \pm 9.50$               & $6.64$                  & $0.29$                      \\
             CNN (Scratch)   & 3 conv blocks (32/64/128), linear head & $88.63 \pm 5.03$               & $83.72 \pm 8.40$               & $5.99$                  & $0.05$                      \\
-            RNN (Scratch)   & \placeholder{[e.g., 2-Layer Bi-GRU]}  & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Mean $\pm$ Std]} & \placeholder{[Time]}    & \placeholder{[Latency]}     \\ \bottomrule
+            RNN (Scratch)   & Bi-GRU 128, columns, aug., dropout 0.3 & $82.49 \pm 4.96$               & $76.38 \pm 8.39$               & $9.86$                  & $0.24$                      \\
+            RNN + conv stem & 1 conv layer + same Bi-GRU (side branch) & $86.47 \pm 4.87$     & $80.50 \pm 8.89$               & $10.19$                 & $0.25$                      \\ \bottomrule
         \end{tabular}%
     }
 \end{table}
@@ -370,17 +427,70 @@ The CNN was the strongest Challenge~1 method. On the test instances it reached $
 
 The CNN was also the cheapest. It trained in $5.99$\,s per instance, slightly faster than the ViT ($6.64$\,s), and its inference ($0.05$\,ms per image) was about six times faster, likely because its convolutions run on progressively smaller feature maps while the ViT attends over $65$ tokens in every layer. Since the most accurate method is also the fastest, no separate fast alternative is needed, and we selected the CNN for Challenge~1.
 
-\placeholderblock{[Add the RNN comparison once its results are added.]}
+The optimized RNN scored $76.38 \pm 8.39\%$ on the test instances. It lies between the two other methods, $3.31$ points higher than the scratch ViT ($39$/$9$/$2$ wins/losses/ties, paired $t$-test $p < 10^{-5}$) and $7.33$ points lower than the CNN (won on $49$/$50$ instances). Like the ViT, the RNN exhibits the class-pair effect, achieving a mean of $83.22\%$ on the $10$ test instances whose class pair was also present in the development seeds and $74.67\%$ on the remaining $40$. The fast version of the RNN (no augmentation) achieves $73.35\%$, matching the scratch ViT ($p = 0.68$) at $3.74$\,s of training time versus $6.64$\,s.
+
+The hybrid makes the role of the spatial prior explicit. Adding just one convolutional layer in front of the same RNN boosted the test accuracy to $80.50\%$, which is higher than the scratch ViT on all $50$ instances ($+7.43$ points) and reduced more than half of the gap to the CNN (from $7.33$ down to $3.22$ points). Importantly, it incurred almost the same training cost as the RNN. Regarding cost, the RNN is the slowest of the three in training ($9.86$\,s per instance, mostly spent on per-image augmentation) and has inference similar to the ViT ($0.24$ vs.\ $0.29$\,ms per image), so there is no efficiency benefit over the CNN. The ranking across architectures is not explained by spatial prior alone, since the RNN, which has the weakest prior, outperformed the ViT. The clearest evidence comes from the controlled comparison within the RNN: adding a single convolutional layer, with everything else unchanged, gave the largest gain of any change we tested.
 
 \section{Challenge 2: Learning with External Data and Pretrained Models}
 \placeholderblock{(Team of 3 requirement: Evaluate at least 2 high-level methods in detail.)}
 
 \subsection{Method 1: Pretrained Vision Transformer (ViT)}
-\begin{itemize}
-    \item \textbf{Pretrained Backbone \& Compliance:} Specify the exact checkpoint (e.g., \texttt{vit\_tiny\_patch16\_224.augreg\_in21k\_ft\_in1k}), confirm its pretraining data (ImageNet-21k/1k, zero CIFAR-10 overlap), and note feature caching if used.
-    \item \textbf{Fine-Tuning Strategies:} Compare linear probing (frozen backbone) vs. unfreezing the last transformer block(s) or full fine-tuning, along with differential learning rates and optimization schedules.
-    \item \textbf{Validation Results:} Report validation accuracy across subsets and analyze overfitting risks when unfreezing parameters on 100 samples.
-\end{itemize}
+
+\subsubsection{Pretrained Backbone \& Compliance}
+The AugReg pre-trained models used include the ViT-Ti, ViT-S and ViT-B with the tag \texttt{augreg\_in21k\_ft\_in1k} (e.g.\ \texttt{vit\_small\_patch16\_224.augreg\_in21k\_ft\_in1k}) ($5.5$ million, $21.7$ million and $85.8$ million parameters respectively). All three were pre-trained on ImageNet-21k and then fine-tuned on ImageNet-1k. None were trained on CIFAR-10 and each instance uses only its $100$ training images ($50$ per class). We used each checkpoint's default preprocessing, which included bicubic resizing of the image of size $32 \times 32$ to $248$ pixels, $224 \times 224$ center cropping, and normalizing using the mean and standard deviation $0.5$. The classifier was replaced by a new 2-way head and every instance restarted from the pretrained weights.
+
+\subsubsection{Fine-Tuning Strategies}
+From the starting point of the testbed baseline (ViT-Ti with frozen weights and linear head, trained with AdamW, learning rate of $10^{-3}$, weight decay of $0.01$, $10$ epochs, batch size of $32$), we conducted seven rounds. Because training takes seconds, every candidate was screened directly on all $10$ development seeds, with no separate confirmation step. Because accuracy is near the ceiling, the threshold was lowered so that a candidate was promoted if it improved mean accuracy by at least $0.1$ points and had at least $3$ more wins than losses. Within $0.1$ points of the best, the fastest was chosen.
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/vit_stages.png}
+    \caption{Screening results for the pretrained ViT on development seeds 0--9. Each point is the mean paired difference in accuracy from the stage anchor; candidates are grouped by stage. Bars show 95\% paired $t$ confidence intervals; blue marks the promoted candidate and orange the best side-branch candidate.}
+    \label{fig:c2vit-screening}
+\end{figure}
+
+\paragraph{Classifier head.} On frozen ViT-Ti features, logistic regression ($C = 10$) on L2-normalized features scored $99.31\%$ versus $98.89\%$ for the gradient-trained linear head ($+0.43$, $8$/$2$/$0$, $p = 0.03$) and took $0.6$\,s to train instead of $3.6$\,s, as features are computed once, and fitting the classifier on $100$ feature vectors takes just milliseconds. Nearest-centroid rule performed almost the same ($99.21\%$). This head served as our fast alternative and wasn't promoted to the main line as partial fine-tuning requires gradient-trained heads.
+
+\paragraph{Fine-tuning depth.} Unfreezing the last transformer block (along with the final normalization layer, $8\%$ of ViT-Ti's parameters) added $0.29$ points with $9$ wins and no losses ($p = 0.02$). Unfreezing the last four blocks was about as good ($+0.31$, $7$/$3$/$0$), thus the cheaper solution was kept. Full fine-tuning subtracted $0.73$ points ($3$/$6$/$1$, $p = 0.049$). Updating all $5.5$ million parameters on $100$ images appears to damage the pre-trained features, consistent with \cite{kumar2022finetuning}.
+
+\paragraph{Backbone learning rate.} Increasing the backbone learning rate to $0.3\times$ the head's (instead of $0.1\times$) resulted in a small and uncertain improvement ($+0.11$, $7$/$3$/$0$, $p = 0.15$) while $0.01\times$ was too small ($0$/$7$/$3$).
+
+\paragraph{Optimization, augmentation, training length.} None of these helped, which is expected from a model nearing its saturation point. Lowering the head learning rate to $3\times10^{-4}$ caused a loss of $0.76$ ($0$/$8$/$2$, $p = 0.003$) points. Cosine decay, with or without warmup, was slightly worse, probably because with only $40$ updates in total ($4$ per epoch $\times$ $10$ epochs), decaying the learning rate slows the head before it has converged. Augmentation had a maximum impact of $0.14$ points on the model accuracy. Label smoothing reduced the score by $0.91$ ($0$/$9$/$1$, $p = 0.002$) points while training for $5$ epochs instead of $10$ resulted in the $0.31$ loss.
+
+\paragraph{Backbone size.} With the rest of the configuration fixed, ViT-S was the best backbone ($99.5\%$, $+0.21$, $7$/$2$/$1$, $p = 0.12$) at $1.9\times$ the training time. ViT-B was slightly worse ($-0.36$) and $5.7\times$ slower to train; its learning rate was not retuned, which may explain part of the accuracy gap.
+
+\subsubsection{Validation Results}
+On the development seeds the final model (ViT-S, last block fine-tuned, backbone learning rate $0.3\times$) attained $\mathbf{99.50 \pm 0.42\%}$ versus $98.89 \pm 0.83\%$ for the testbed baseline. The error rate dropped from $1.11\%$ to $0.5\%$ (Table~\ref{tab:c2vit-results}). Given that seeds $0$--$9$ are easy pairs, two of the three promoted changes were based on improvements of $0.1$--$0.3$ points with $p > 0.05$. The $50$ final-test instances, never used for selection, provide an independent check: the final model beat the baseline on all $50$ (Section~\ref{sec:final-eval}). Accuracy dropped when all parameters were unfrozen and when label smoothing was used.
+
+\begin{table}[H]
+    \centering
+    \caption{Pretrained ViT configurations on the 10 development seeds. $\Delta$ and W/L/T are relative to the anchor of the stage in which each configuration was tested; times are per split on an NVIDIA Tesla T4.}
+    \label{tab:c2vit-results}
+    \small
+    \resizebox{\linewidth}{!}{%
+        \begin{tabular}{@{}llccccc@{}}
+            \toprule
+            Stage         & Configuration                          & Accuracy (\%)                   & $\Delta$ (points) & W/L/T                 & Train (s)            & Inference (ms/img)   \\
+            \midrule
+            Testbed       & ViT-Ti, frozen, linear head            & $98.89 \pm 0.83$                & ---               & ---                   & $3.4$                & $3.56$               \\
+            Head          & Logistic regression, $C = 10$ (fast alt.) & $99.31 \pm 0.61$            & $+0.43$           & 8/2/0                 & $0.59$               & $2.64$   \\
+            Depth         & Last block unfrozen                    & $99.17 \pm 0.57$      & $+0.29$           & 9/0/1                 & $2.68$               & $3.38$   \\
+                          & Last four blocks unfrozen              & $99.20 \pm 0.66$      & $+0.31$           & 7/3/0                 & $3.11$               & $3.33$   \\
+                          & Full fine-tuning                       & $98.16 \pm 1.18$      & $-0.73$           & 3/6/1                 & $4.39$               & $3.57$   \\
+            Backbone LR   & $0.3\times$ head rate                  & $99.29 \pm 0.54$      & $+0.11$           & 7/3/0                 & $2.73$               & $3.43$   \\
+            Size          & \textbf{ViT-S (final)}                 & $\mathbf{99.50 \pm 0.42}$       & $+0.21$           & 7/2/1                 & $4.96$               & $5.22$               \\
+                          & ViT-B                                  & $98.93 \pm 0.92$     & $-0.36$           & 2/6/2                 & $15.17$              & $12.60$              \\
+            \bottomrule
+        \end{tabular}%
+    }
+\end{table}
+
+\begin{figure}[H]
+    \centering
+    \includegraphics[width=\linewidth]{figures/vit_test_hardest.png}
+    \caption{Pretrained ViT test error on the 15 final-test instances that were hardest for the testbed baseline (2{,}000 test images each), for the baseline, the fast alternative (frozen ViT-Ti features with logistic regression), and the final model (ViT-S, last block fine-tuned).}
+    \label{fig:c2vit-test-hardest}
+\end{figure}
 
 \subsection{Method 2: Pretrained Convolutional Neural Network (CNN)}
 
@@ -425,6 +535,7 @@ Pretraining raised accuracy from about $84\%$ in Challenge~1 to $97$--$99\%$, an
 Cost is dominated by the $224 \times 224$ forward pass. With a frozen backbone, each image passes through it once and only a small head is trained, so the frozen methods train in $0.6$--$2.7$\,s. Fine-tuning the last ViT block requires a full forward and backward pass every epoch, and with the larger ViT-Small it takes $5.51$\,s. We selected the ViT-Small for Challenge~2 and the fast ViT as its faster alternative, which trains in $0.60$\,s and runs inference in $2.68$\,ms per image at a cost of $1.0$ point. ConvNeXt lies between the two, $0.59$ points below the best at a quarter of its training time.
 
 \section{Final Evaluation Results and Discussion}
+\label{sec:final-eval}
 \subsection{Performance on Final Test Splits}
 \begin{table}[H]
     \centering
@@ -462,10 +573,10 @@ We studied binary CIFAR-10 classification from $50$ images per class, with and w
 \begin{itemize}
     \item \textbf{Quinton Shannon:} Developed and ran the staged from-scratch ViT experiments for Challenge 1, contributed to the shared augmentation pipeline and experiment-running code, and selected the final ViT configuration from the development results. Contributed to the report abstract and introduction, the Challenge 1 ViT literature review (Section 2.1.1), and the from-scratch ViT method and results section (Section 4.1).
     \item \textbf{Ryo Sato:} Developed and ran the staged from-scratch CNN experiments for Challenge 1 and the pretrained ConvNeXt-Tiny experiments for Challenge 2. Wrote the shared official evaluation code for the 50 final test instances. Wrote the CNN literature review and the originality statement (Sections 2.1 and 2.2), the CNN method and results section (Section 4.2), the Challenge 1 comparative summary (Section 4.4), the pretrained CNN section (Section 5.2), the Challenge 2 comparative summary (Section 5.3), the final evaluation results (Section 6.1), and the synthesis and conclusion (Sections 6.2 and 7).
-    \item \placeholderblock{\textbf{[Member 3 Name]:} [Detail specific responsibilities, e.g., Challenge 2 pretrained CNN experiments, literature review compilation, final test split evaluation, and video presentation.]}
+    \item \textbf{Diego Samanez Denis:} Set up the shared GitHub repository, Colab workflow and shared data-split and evaluation harness. Designed, tuned and evaluated the Challenge 1 RNN, including the convolutional-stem hybrid and held-out seed evaluation, and the Challenge 2 pretrained ViT (classifier head, fine-tuning depth, backbone learning rate and backbone size). Ran the final-test evaluation of these models. Wrote the RNN and pretrained-ViT literature reviews (Sections 2.1.3 and 2.2.1), the RNN and pretrained-ViT method and results sections (Sections 4.3 and 5.1), and the RNN comparison in Section 4.4.
 \end{itemize}
 
-\begin{thebibliography}{9}
+\begin{thebibliography}{99}
     \bibitem{dosovitskiy2020}
     A. Dosovitskiy et al., ``An Image is Worth 16x16 Words: Transformers for Image Recognition at Scale,'' \emph{arXiv preprint arXiv:2010.11929}, 2020. Available at \url{https://arxiv.org/abs/2010.11929}.
 
@@ -489,6 +600,57 @@ We studied binary CIFAR-10 classification from $50$ images per class, with and w
 
     \bibitem{szegedy2016inception}
     C. Szegedy, V. Vanhoucke, S. Ioffe, J. Shlens, and Z. Wojna, ``Rethinking the Inception Architecture for Computer Vision,'' in \emph{IEEE Conference on Computer Vision and Pattern Recognition (CVPR)}, 2016. Available at \url{https://arxiv.org/abs/1512.00567}.
+
+    \bibitem{visin2015renet}
+    F. Visin, K. Kastner, K. Cho, M. Matteucci, A. Courville, and Y. Bengio, ``ReNet: A Recurrent Neural Network Based Alternative to Convolutional Networks,'' \emph{arXiv preprint arXiv:1505.00393}, 2015. Available at \url{https://arxiv.org/abs/1505.00393}.
+
+    \bibitem{kumar2022finetuning}
+    A. Kumar, A. Raghunathan, R. Jones, T. Ma, and P. Liang, ``Fine-Tuning can Distort Pretrained Features and Underperform Out-of-Distribution,'' in \emph{International Conference on Learning Representations (ICLR)}, 2022. Available at \url{https://arxiv.org/abs/2202.10054}.
+
+    \bibitem{le2015irnn}
+    Q. V. Le, N. Jaitly, and G. E. Hinton, ``A Simple Way to Initialize Recurrent Networks of Rectified Linear Units,'' \emph{arXiv preprint arXiv:1504.00941}, 2015. Available at \url{https://arxiv.org/abs/1504.00941}.
+
+    \bibitem{pascanu2013difficulty}
+    R. Pascanu, T. Mikolov, and Y. Bengio, ``On the Difficulty of Training Recurrent Neural Networks,'' in \emph{International Conference on Machine Learning (ICML)}, 2013. Available at \url{https://arxiv.org/abs/1211.5063}.
+
+    \bibitem{hochreiter1997lstm}
+    S. Hochreiter and J. Schmidhuber, ``Long Short-Term Memory,'' \emph{Neural Computation}, vol. 9, no. 8, pp. 1735--1780, 1997.
+
+    \bibitem{cho2014gru}
+    K. Cho, B. van Merri\"{e}nboer, C. Gulcehre, D. Bahdanau, F. Bougares, H. Schwenk, and Y. Bengio, ``Learning Phrase Representations using RNN Encoder--Decoder for Statistical Machine Translation,'' in \emph{Conference on Empirical Methods in Natural Language Processing (EMNLP)}, 2014. Available at \url{https://arxiv.org/abs/1406.1078}.
+
+    \bibitem{chung2014empirical}
+    J. Chung, C. Gulcehre, K. Cho, and Y. Bengio, ``Empirical Evaluation of Gated Recurrent Neural Networks on Sequence Modeling,'' \emph{arXiv preprint arXiv:1412.3555}, 2014. Available at \url{https://arxiv.org/abs/1412.3555}.
+
+    \bibitem{schuster1997brnn}
+    M. Schuster and K. K. Paliwal, ``Bidirectional Recurrent Neural Networks,'' \emph{IEEE Transactions on Signal Processing}, vol. 45, no. 11, pp. 2673--2681, 1997.
+
+    \bibitem{xiao2021early}
+    T. Xiao, M. Singh, E. Mintun, T. Darrell, P. Doll\'{a}r, and R. Girshick, ``Early Convolutions Help Transformers See Better,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2021. Available at \url{https://arxiv.org/abs/2106.14881}.
+
+    \bibitem{loshchilov2019adamw}
+    I. Loshchilov and F. Hutter, ``Decoupled Weight Decay Regularization,'' in \emph{International Conference on Learning Representations (ICLR)}, 2019. Available at \url{https://arxiv.org/abs/1711.05101}.
+
+    \bibitem{srivastava2014dropout}
+    N. Srivastava, G. Hinton, A. Krizhevsky, I. Sutskever, and R. Salakhutdinov, ``Dropout: A Simple Way to Prevent Neural Networks from Overfitting,'' \emph{Journal of Machine Learning Research}, vol. 15, pp. 1929--1958, 2014.
+
+    \bibitem{wightman2019timm}
+    R. Wightman, ``PyTorch Image Models,'' GitHub repository, 2019. Available at \url{https://github.com/huggingface/pytorch-image-models}.
+
+    \bibitem{kolesnikov2020bit}
+    A. Kolesnikov, L. Beyer, X. Zhai, J. Puigcerver, J. Yung, S. Gelly, and N. Houlsby, ``Big Transfer (BiT): General Visual Representation Learning,'' in \emph{European Conference on Computer Vision (ECCV)}, 2020. Available at \url{https://arxiv.org/abs/1912.11370}.
+
+    \bibitem{yosinski2014transferable}
+    J. Yosinski, J. Clune, Y. Bengio, and H. Lipson, ``How Transferable Are Features in Deep Neural Networks?,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2014. Available at \url{https://arxiv.org/abs/1411.1792}.
+
+    \bibitem{kornblith2019better}
+    S. Kornblith, J. Shlens, and Q. V. Le, ``Do Better ImageNet Models Transfer Better?,'' in \emph{IEEE/CVF Conference on Computer Vision and Pattern Recognition (CVPR)}, 2019. Available at \url{https://arxiv.org/abs/1805.08974}.
+
+    \bibitem{snell2017prototypical}
+    J. Snell, K. Swersky, and R. Zemel, ``Prototypical Networks for Few-shot Learning,'' in \emph{Advances in Neural Information Processing Systems (NeurIPS)}, 2017. Available at \url{https://arxiv.org/abs/1703.05175}.
+
+    \bibitem{howard2018ulmfit}
+    J. Howard and S. Ruder, ``Universal Language Model Fine-tuning for Text Classification,'' in \emph{Annual Meeting of the Association for Computational Linguistics (ACL)}, 2018. Available at \url{https://arxiv.org/abs/1801.06146}.
 
     \bibitem{placeholder2}
     \placeholder{[Author(s)]}, ``\placeholder{[Title of Paper, Course Lecture, or Resource]},'' \emph{\placeholder{[Venue / Source]}}, \placeholder{[Year]}.
