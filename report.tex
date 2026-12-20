@@ -17,6 +17,7 @@
 \usepackage{booktabs}
 \usepackage{pgfplots}
 \pgfplotsset{compat=1.17}
+\setlength{\emergencystretch}{1em}
 
 \definecolor{primary}{HTML}{1E3A8A}
 \definecolor{muted}{HTML}{475569}
@@ -357,6 +358,7 @@ Figure~\ref{fig:rnn-validation} (left) illustrates the selected improvements on 
     \caption{RNN models evaluated on all 10 development seeds (0--9) and on the 10 held-out seeds (10--19). Accuracy is the mean $\pm$ sample standard deviation across splits; train time is per split on an NVIDIA Tesla T4, with times from the seeds 10--19 runs.}
     \label{tab:rnn-results}
     \small
+    \resizebox{\linewidth}{!}{%
     \begin{tabular}{lcccc}
         \toprule
         Model                                       & Parameters & Dev accuracy (\%)                          & Held-out accuracy (\%)    & Train time (s)            \\
@@ -367,7 +369,8 @@ Figure~\ref{fig:rnn-validation} (left) illustrates the selected improvements on 
         Fast alternative (final, no augmentation)   & $174$k     & ---                                        & $73.63 \pm 9.48$          & $3.9$                     \\
         Hybrid (conv stem + final RNN)              & $494$k     & $86.47 \pm 4.87$                           & $81.59 \pm 10.53$         & $10.6$                    \\
         \bottomrule
-    \end{tabular}
+    \end{tabular}%
+    }
 \end{table}
 
 \paragraph{Behavior and cost.} Both changes that helped (augmentation and dropout) mitigate overfitting, while increased capacity, depth, training time or ensemble learning do not, which implies that for $100$ images the RNN is limited by generalization rather than by fitting. The final RNN takes about $10$\,s per split and classifies an image in $0.26$\,ms on a T4 GPU. Much of the training cost comes from augmentation done on the fly, without which the model could train $2.6\times$ as fast ($3.9$\,s) but loses $3$ points ($-3.13$ on held-out seeds $10$--$19$, $8$/$2$/$0$, $p = 0.02$). This is our faster alternative.
@@ -411,7 +414,7 @@ The hybrid makes the role of the spatial prior explicit. Adding just one convolu
 \subsection{Method 1: Pretrained Vision Transformer (ViT)}
 
 \subsubsection{Pretrained Backbone \& Compliance}
-The AugReg pre-trained models used include the ViT-Ti, ViT-S and ViT-B with the tag \texttt{augreg\_in21k\_ft\_in1k} (e.g.\ \texttt{vit\_small\_patch16\_224.augreg\_in21k\_ft\_in1k}) ($5.5$ million, $21.7$ million and $85.8$ million parameters respectively). All three were pre-trained on ImageNet-21k and then fine-tuned on ImageNet-1k. None were trained on CIFAR-10 and each instance uses only its $100$ training images ($50$ per class). We used each checkpoint's default preprocessing, which included bicubic resizing of the image of size $32 \times 32$ to $248$ pixels, $224 \times 224$ center cropping, and normalizing using the mean and standard deviation $0.5$. The classifier was replaced by a new 2-way head and every instance restarted from the pretrained weights.
+The AugReg pre-trained models used include the ViT-Ti, ViT-S and ViT-B with the tag \texttt{augreg\_\allowbreak in21k\_\allowbreak ft\_\allowbreak in1k} (e.g.\ \texttt{vit\_\allowbreak small\_\allowbreak patch16\_\allowbreak 224.\allowbreak augreg\_\allowbreak in21k\_\allowbreak ft\_\allowbreak in1k}) ($5.5$ million, $21.7$ million and $85.8$ million parameters respectively). All three were pre-trained on ImageNet-21k and then fine-tuned on ImageNet-1k. None were trained on CIFAR-10 and each instance uses only its $100$ training images ($50$ per class). We used each checkpoint's default preprocessing, which included bicubic resizing of the image of size $32 \times 32$ to $248$ pixels, $224 \times 224$ center cropping, and normalizing using the mean and standard deviation $0.5$. The classifier was replaced by a new 2-way head and every instance restarted from the pretrained weights.
 
 \subsubsection{Fine-Tuning Strategies}
 From the starting point of the testbed baseline (ViT-Ti with frozen weights and linear head, trained with AdamW, learning rate of $10^{-3}$, weight decay of $0.01$, $10$ epochs, batch size of $32$), we conducted seven rounds. Because training takes seconds, every candidate was screened directly on all $10$ development seeds, with no separate confirmation step. Because accuracy is near the ceiling, the threshold was lowered so that a candidate was promoted if it improved mean accuracy by at least $0.1$ points and had at least $3$ more wins than losses. Within $0.1$ points of the best, the fastest was chosen.
