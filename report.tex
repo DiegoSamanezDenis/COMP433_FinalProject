@@ -20,20 +20,6 @@
 
 \definecolor{primary}{HTML}{1E3A8A}
 \definecolor{muted}{HTML}{475569}
-\definecolor{placeholderyellow}{HTML}{FFF2A8}
-\definecolor{placeholderorange}{HTML}{D97706}
-
-\newcommand{\placeholder}[1]{%
-    \begingroup\setlength{\fboxsep}{1pt}%
-    \colorbox{placeholderyellow}{\strut #1}%
-    \endgroup
-}
-\newcommand{\placeholderblock}[1]{%
-    \par\smallskip\noindent
-    \fcolorbox{placeholderorange}{placeholderyellow}{%
-        \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{#1}%
-    }\par\smallskip
-}
 
 \hypersetup{
     colorlinks=true,
@@ -53,13 +39,6 @@
 \begin{document}
 
 \maketitle
-
-\noindent\fcolorbox{placeholderorange}{placeholderyellow}{%
-    \parbox{\dimexpr\linewidth-2\fboxsep-2\fboxrule\relax}{%
-        \textbf{Draft placeholders:} Yellow-highlighted text marks information or instructions that still need to be completed or replaced before final submission.%
-    }%
-}
-\smallskip
 
 \begin{abstract}
     \noindent This project studies binary image classification on CIFAR-10 under extreme data scarcity, with $50$ training images per class. Challenge~1 prohibits external data and pretrained weights, whereas Challenge~2 permits allowed external pretraining while still limiting CIFAR-10 training to the provided $100$ images per task. We use repeated, sampled class-pair evaluations for development and reserve the supplied 50 final instances for final evaluation. The repository implements and examines from-scratch Vision Transformer (ViT), convolutional neural network (CNN), and recurrent neural network (RNN) approaches for Challenge~1, and pretrained ViT and CNN approaches for Challenge~2. Development experiments include staged hyperparameter and architecture comparisons with hyperparameters selected only from the development splits. On the 50 official test instances, a small from-scratch CNN with cosine decay and CutMix was the most accurate and fastest Challenge~1 method at $83.72 \pm 8.40\%$, $11.16$ points above the testbed baseline. In Challenge~2, a pretrained ViT-Small with its last block fine-tuned reached $98.91 \pm 1.54\%$, and a frozen ViT-Tiny with logistic regression offered a faster alternative at $97.88\%$ with $0.60$\,s of training. Spatial inductive bias mattered most without external data, while pretrained features dominated with it.
@@ -112,8 +91,6 @@ Two techniques in our final Challenge~1 CNN go beyond the course material, namel
 \paragraph{Hardware and timing protocols.} All the experiments were run on Google Colab, and all times mentioned were measured on an NVIDIA Tesla T4 GPU. The type of the GPU was logged along with every result, so only runs on the same hardware are compared. Both training and inference were benchmarked with a shared evaluation harness. For training, the wall-clock time of a model fit step for one split is recorded. It includes on-the-fly augmentation, for Challenge~2 also loading the pretrained weights and feature extraction, but not the time taken to load the dataset from disk. Inference time is the wall-clock time to predict all evaluation images of a split ($700$ during development, $2{,}000$ at test time) per image. \texttt{torch.cuda.synchronize()} is called before stopping any timers so that the entire GPU work in the queue is accounted for. For the final evaluation, there is one run without timing before the actual runs, so any one-off costs like CUDA initialization and downloading pretrained weights are removed. These results are averaged across splits.
 
 \section{Challenge 1: Learning from Limited Data (No External Data)}
-\placeholderblock{(Team of 3 requirement: Evaluate at least 3 high-level methods in detail.)}
-
 
 \subsection{Method 1: Vision Transformer (ViT) from Scratch}
 
@@ -431,8 +408,6 @@ The optimized RNN scored $76.38 \pm 8.39\%$ on the test instances. It lies betwe
 The hybrid makes the role of the spatial prior explicit. Adding just one convolutional layer in front of the same RNN boosted the test accuracy to $80.50\%$, which is higher than the scratch ViT on all $50$ instances ($+7.43$ points) and reduced more than half of the gap to the CNN (from $7.33$ down to $3.22$ points). Importantly, it incurred almost the same training cost as the RNN. Regarding cost, the RNN is the slowest of the three in training ($9.86$\,s per instance, mostly spent on per-image augmentation) and has inference similar to the ViT ($0.24$ vs.\ $0.29$\,ms per image), so there is no efficiency benefit over the CNN. The ranking across architectures is not explained by spatial prior alone, since the RNN, which has the weakest prior, outperformed the ViT. The clearest evidence comes from the controlled comparison within the RNN: adding a single convolutional layer, with everything else unchanged, gave the largest gain of any change we tested.
 
 \section{Challenge 2: Learning with External Data and Pretrained Models}
-\placeholderblock{(Team of 3 requirement: Evaluate at least 2 high-level methods in detail.)}
-
 \subsection{Method 1: Pretrained Vision Transformer (ViT)}
 
 \subsubsection{Pretrained Backbone \& Compliance}
@@ -650,9 +625,6 @@ We studied binary CIFAR-10 classification from $50$ images per class, with and w
 
     \bibitem{howard2018ulmfit}
     J. Howard and S. Ruder, ``Universal Language Model Fine-tuning for Text Classification,'' in \emph{Annual Meeting of the Association for Computational Linguistics (ACL)}, 2018. Available at \url{https://arxiv.org/abs/1801.06146}.
-
-    \bibitem{placeholder2}
-    \placeholder{[Author(s)]}, ``\placeholder{[Title of Paper, Course Lecture, or Resource]},'' \emph{\placeholder{[Venue / Source]}}, \placeholder{[Year]}.
 \end{thebibliography}
 
 \end{document}
